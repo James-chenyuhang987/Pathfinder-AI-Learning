@@ -1,10 +1,46 @@
 import React, { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
-import { BookOpen, Loader2, GraduationCap, Users, Copy, CheckCircle, Hash, Mail } from "lucide-react";
+import { AlertCircle, BookOpen, Loader2, GraduationCap, Users, Copy, CheckCircle, Hash, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/AuthContext";
+import { consumeAuthRedirectError } from "@/lib/auth-redirect";
 import { useLanguage } from "@/lib/LanguageContext";
+
+const MAGIC_LINK_COOLDOWN_MS = 60_000;
+const MAGIC_LINK_COOLDOWN_KEY = "pathfinder.auth.magicLinkCooldownUntil";
+
+function readMagicLinkCooldown() {
+  try {
+    const value = Number(window.localStorage.getItem(MAGIC_LINK_COOLDOWN_KEY));
+    return Number.isFinite(value) ? value : 0;
+  } catch (error) {
+    console.warn("Unable to read the magic-link cooldown:", error);
+    return 0;
+  }
+}
+
+function storeMagicLinkCooldown(deadline) {
+  try {
+    window.localStorage.setItem(MAGIC_LINK_COOLDOWN_KEY, String(deadline));
+  } catch (error) {
+    console.warn("Unable to persist the magic-link cooldown:", error);
+  }
+}
+
+function isRateLimitError(error) {
+  const code = String(error?.code || "").toLowerCase();
+  const message = String(error?.message || "").toLowerCase();
+  return error?.status === 429
+    || code === "over_email_send_rate_limit"
+    || message.includes("rate limit")
+    || message.includes("too many requests");
+}
+
+function isExpiredLinkError(error) {
+  const code = String(error?.code || "").toLowerCase();
+  return code === "otp_expired" || code.includes("expired");
+}
 
 function generateClassCode() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -26,6 +62,9 @@ export default function AuthGuard({ children }) {
   const [email, setEmail] = useState("");
   const [signInSent, setSignInSent] = useState(false);
   const [signInError, setSignInError] = useState("");
+  const [redirectError, setRedirectError] = useState(() => consumeAuthRedirectError());
+  const [cooldownUntil, setCooldownUntil] = useState(() => readMagicLinkCooldown());
+  const [clock, setClock] = useState(() => Date.now());
   const {
     user,
     isAuthenticated,
@@ -33,6 +72,8 @@ export default function AuthGuard({ children }) {
     signInWithMagicLink,
     refreshUser,
   } = useAuth();
+
+  const cooldownSeconds = Math.max(0, Math.ceil((cooldownUntil - clock) / 1000));
 
   useEffect(() => {
     if (isLoadingAuth) {
@@ -45,6 +86,22 @@ export default function AuthGuard({ children }) {
       setStatus("authed");
     }
   }, [isAuthenticated, isLoadingAuth, user]);
+
+  useEffect(() => {
+    if (cooldownUntil <= clock) {
+      return undefined;
+    }
+
+    const timer = window.setTimeout(() => setClock(Date.now()), 1_000);
+    return () => window.clearTimeout(timer);
+  }, [clock, cooldownUntil]);
+
+  const startMagicLinkCooldown = () => {
+    const deadline = Date.now() + MAGIC_LINK_COOLDOWN_MS;
+    storeMagicLinkCooldown(deadline);
+    setCooldownUntil(deadline);
+    setClock(Date.now());
+  };
 
   const handleSelectRole = async (role) => {
     if (role === "teacher") {
@@ -93,16 +150,27 @@ export default function AuthGuard({ children }) {
     }
   };
 
-  const handleSignIn = async () => {
-    if (!email.trim() || saving) return;
+  const handleSignIn = async (event) => {
+    event?.preventDefault();
+    if (!email.trim() || saving || cooldownSeconds > 0) return;
+
     setSaving(true);
     setSignInError("");
+    setRedirectError(null);
     try {
-      await signInWithMagicLink(email.trim());
+      const normalizedEmail = email.trim().toLowerCase();
+      await signInWithMagicLink(normalizedEmail);
+      setEmail(normalizedEmail);
+      startMagicLinkCooldown();
       setSignInSent(true);
     } catch (error) {
       console.error("Failed to send sign-in link:", error);
-      setSignInError(error.message || t("auth.signInFailed"));
+      if (isRateLimitError(error)) {
+        startMagicLinkCooldown();
+        setSignInError(t("auth.rateLimited"));
+      } else {
+        setSignInError(t("auth.signInFailed"));
+      }
     } finally {
       setSaving(false);
     }
@@ -142,12 +210,48 @@ export default function AuthGuard({ children }) {
               <p className="text-slate-500"><strong className="text-slate-700">{t("auth.teacher")}</strong> — {t("auth.teacherDescription")}</p>
             </div>
           </div>
+          {(signInError || redirectError) && (
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-left text-xs text-red-700">
+              <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+              <span>
+                {signInError || t(isExpiredLinkError(redirectError) ? "auth.linkExpired" : "auth.linkInvalid")}
+              </span>
+            </div>
+          )}
           {signInSent ? (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-              {t("auth.checkEmail")}
+            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
+              <CheckCircle className="mx-auto h-6 w-6 text-emerald-600" />
+              <p>{t("auth.checkEmail")}</p>
+              <p className="text-xs">{t("auth.sentTo", { email })}</p>
+              <p className="text-xs leading-relaxed">{t("auth.useLatestEmail")}</p>
+              <Button
+                type="button"
+                onClick={() => void handleSignIn()}
+                disabled={saving || cooldownSeconds > 0}
+                variant="outline"
+                className="w-full border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100"
+              >
+                {saving
+                  ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("auth.sendingLink")}</>
+                  : cooldownSeconds > 0
+                    ? t("auth.tryAgainIn", { seconds: cooldownSeconds })
+                    : t("auth.resendLink")}
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEmail("");
+                  setSignInSent(false);
+                  setSignInError("");
+                  setRedirectError(null);
+                }}
+                className="text-xs font-medium text-emerald-800 underline underline-offset-2"
+              >
+                {t("auth.useAnotherEmail")}
+              </button>
             </div>
           ) : (
-            <div className="space-y-3">
+            <form className="space-y-3" onSubmit={handleSignIn}>
               <div className="relative">
                 <Mail className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
                 <Input
@@ -157,24 +261,23 @@ export default function AuthGuard({ children }) {
                     setEmail(event.target.value);
                     setSignInError("");
                   }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void handleSignIn();
-                  }}
                   placeholder={t("auth.emailPlaceholder")}
                   className="h-11 pl-10"
+                  required
                 />
               </div>
-              {signInError && <p className="text-left text-xs text-red-500">{signInError}</p>}
               <Button
-                onClick={handleSignIn}
-                disabled={!email.trim() || saving}
+                type="submit"
+                disabled={!email.trim() || saving || cooldownSeconds > 0}
                 className="w-full bg-slate-800 hover:bg-slate-700 text-white h-11 font-semibold"
               >
                 {saving
                   ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("auth.sendingLink")}</>
-                  : t("auth.emailLink")}
+                  : cooldownSeconds > 0
+                    ? t("auth.tryAgainIn", { seconds: cooldownSeconds })
+                    : t("auth.emailLink")}
               </Button>
-            </div>
+            </form>
           )}
         </div>
       </div>
