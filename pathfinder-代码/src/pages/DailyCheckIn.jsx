@@ -20,6 +20,10 @@ import {
   parseGradingResponse,
 } from "@/lib/llm-responses";
 import {
+  learningContentStructureIssues,
+  resolveVerifiedContent,
+} from "@/lib/learning-content";
+import {
   ACTIVE_PLANS_QUERY_KEY,
   fetchActivePlan,
   fetchActivePlans,
@@ -228,6 +232,11 @@ export default function DailyCheckIn() {
           response_json_schema: CONTENT_VERIFICATION_JSON_SCHEMA,
         }),
       );
+      const verifiedContent = resolveVerifiedContent(generatedContent, verified);
+      const contentIssues = learningContentStructureIssues(verifiedContent, scenarioType);
+      if (contentIssues.length) {
+        throw new Error(contentIssues.join(" "));
+      }
 
       const latestActivePlan = await fetchActivePlan();
       if (!latestActivePlan || latestActivePlan.id !== plan.id) {
@@ -248,7 +257,7 @@ export default function DailyCheckIn() {
         day_number: nextDay,
         date: today,
         scenario_type: scenarioType,
-        content: verified.verified_content,
+        content: verifiedContent,
         status: "pending_answers",
       });
       await base44.entities.LearningPlan.update(plan.id, {

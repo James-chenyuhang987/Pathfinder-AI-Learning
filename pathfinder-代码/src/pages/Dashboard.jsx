@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
 import { navigateToPage } from "@/utils";
@@ -14,8 +14,12 @@ import {
   fetchActivePlans,
   selectActivePlan,
 } from "@/lib/learning-plans";
+import { useAuth } from "@/lib/AuthContext";
+import { useLearningPlanGeneration } from "@/hooks/use-learning-plan-generation";
 
 export default function Dashboard() {
+  const { user } = useAuth();
+  const generation = useLearningPlanGeneration(user?.id);
   const {
     data: plans = [],
     error: plansError,
@@ -28,6 +32,12 @@ export default function Dashboard() {
   });
 
   const activePlan = selectActivePlan(plans);
+
+  useEffect(() => {
+    if (generation.status === "completed") {
+      void refetchPlans();
+    }
+  }, [generation.status, refetchPlans]);
 
   const { data: records } = useQuery({
     queryKey: ['records', activePlan?.id],
@@ -72,19 +82,42 @@ export default function Dashboard() {
   }
 
   if (!activePlan) {
+    const generationInProgress = generation.status === "running";
+    const generationFailed = generation.status === "failed";
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
         <div className="text-center">
-          <div className="w-16 h-16 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-6">
-            <BookOpen className="w-8 h-8 text-slate-400" />
+          <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6 ${
+            generationFailed ? "bg-red-50" : generationInProgress ? "bg-blue-50" : "bg-slate-100"
+          }`}>
+            {generationFailed
+              ? <AlertTriangle className="w-8 h-8 text-red-500" />
+              : generationInProgress
+                ? <Sparkles className="w-8 h-8 text-blue-500" />
+                : <BookOpen className="w-8 h-8 text-slate-400" />}
           </div>
-          <h2 className="text-2xl font-bold text-slate-800 mb-2">No Active Learning Plan</h2>
-          <p className="text-slate-500 mb-6">Set up your first learning plan to get started</p>
+          <h2 className="text-2xl font-bold text-slate-800 mb-2">
+            {generationFailed
+              ? "Learning Plan Generation Paused"
+              : generationInProgress
+                ? "Your Learning Plan Is Generating"
+                : "No Active Learning Plan"}
+          </h2>
+          <p className="text-slate-500 mb-6">
+            {generationFailed
+              ? "Your completed steps are saved. Resume from the failed step when ready."
+              : generationInProgress
+                ? `${generation.statusLabel} You can continue using the app.`
+                : "Set up your first learning plan to get started"}
+          </p>
           <Button
             onClick={() => navigateToPage("Setup")}
             className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
           >
-            <Plus className="w-4 h-4" /> Create Learning Plan
+            {generationInProgress || generationFailed
+              ? <Sparkles className="w-4 h-4" />
+              : <Plus className="w-4 h-4" />}
+            {generationFailed ? "Resume Generation" : generationInProgress ? "View Progress" : "Create Learning Plan"}
           </Button>
         </div>
       </div>
