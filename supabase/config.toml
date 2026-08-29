@@ -4,7 +4,6 @@ project_id = "pathfinder-ai-learning"
 site_url = "https://pathfinder-ai-learning.pages.dev/"
 additional_redirect_urls = [
   "https://pathfinder-ai-learning.pages.dev/**",
-  "https://james-chenyuhang987.github.io/Pathfinder-AI-Learning/**",
   "http://localhost:5173/**",
   "http://127.0.0.1:5173/**",
 ]
