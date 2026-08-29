@@ -1,111 +1,87 @@
-import React, { useState } from "react";
-import { base44 } from "@/api/base44Client";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { navigateToPage } from "@/utils";
 import SetupForm from "../components/learning/SetupForm";
 import ContentDisplay from "../components/learning/ContentDisplay";
 import GeneratingProgress from "../components/learning/GeneratingProgress";
-import {
-  buildLogicPlannerPrompt,
-  buildPlanAuditorPrompt,
-  buildContentGeneratorPrompt,
-  buildContentVerifierPrompt,
-} from "../components/learning/PromptEngine";
-import {
-  CONTENT_VERIFICATION_JSON_SCHEMA,
-  PLAN_AUDIT_JSON_SCHEMA,
-  parseContentVerificationResponse,
-  parsePlanAuditResponse,
-} from "@/lib/llm-responses";
-import {
-  activateProvisionedPlan,
-  ACTIVE_PLANS_QUERY_KEY,
-} from "@/lib/learning-plans";
+import { ACTIVE_PLANS_QUERY_KEY } from "@/lib/learning-plans";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, BookOpen, RotateCcw } from "lucide-react";
+import { AlertTriangle, BookOpen, LayoutDashboard, Pencil, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/lib/AuthContext";
+import { useLearningPlanGeneration } from "@/hooks/use-learning-plan-generation";
+import {
+  getSetupDraft,
+  resetLearningPlanGeneration,
+  resumeLearningPlanGeneration,
+  saveSetupDraft,
+  startLearningPlanGeneration,
+  subscribeToSetupDraft,
+} from "@/lib/learning-plan-generation";
 
 export default function Setup() {
-  const [loading, setLoading] = useState(false);
-  const [stage, setStage] = useState("form"); // form, generating, preview
-  const [generatedPlan, setGeneratedPlan] = useState("");
-  const [planData, setPlanData] = useState(null);
-  const [genStatus, setGenStatus] = useState("");
-  const [error, setError] = useState("");
+  const { user } = useAuth();
+  const userId = user?.id;
+  const generation = useLearningPlanGeneration(userId);
   const queryClient = useQueryClient();
+  const [draftWarning, setDraftWarning] = useState("");
+  const [draftRevision, setDraftRevision] = useState(0);
+  const draft = useMemo(
+    () => getSetupDraft(userId),
+    [userId, generation.startedAt, draftRevision],
+  );
+  const loading = generation.status === "running";
+  const stage = generation.status === "running"
+    ? "generating"
+    : generation.status === "failed"
+      ? "error"
+      : generation.status === "completed"
+        ? "preview"
+        : "form";
 
-  const handleSubmit = async (formData) => {
-    if (loading) return;
-    setLoading(true);
-    setStage("generating");
-    setPlanData(formData);
-    setError("");
-    let provisionedPlan = null;
-
-    try {
-      setGenStatus("🧠 Building your learning roadmap...");
-      const logicResult = await base44.integrations.Core.InvokeLLM({
-        prompt: buildLogicPlannerPrompt(formData),
-      });
-
-      setGenStatus("🔎 Auditing schedule constraints...");
-      const auditResult = parsePlanAuditResponse(
-        await base44.integrations.Core.InvokeLLM({
-          prompt: buildPlanAuditorPrompt(formData, logicResult),
-          response_json_schema: PLAN_AUDIT_JSON_SCHEMA,
-        }),
-      );
-
-      setGenStatus("📚 Generating Day 1 learning content...");
-      const day1Context = [
-        ...auditResult.day_1_themes,
-        ...auditResult.risk_flags.map((flag) => `Risk flag: ${flag}`),
-      ].join("\n");
-      const contentResult = await base44.integrations.Core.InvokeLLM({
-        prompt: buildContentGeneratorPrompt(formData, day1Context, 1, []),
-      });
-
-      setGenStatus("✅ Verifying lesson and question alignment...");
-      const verified = parseContentVerificationResponse(
-        await base44.integrations.Core.InvokeLLM({
-          prompt: buildContentVerifierPrompt(formData, contentResult),
-          response_json_schema: CONTENT_VERIFICATION_JSON_SCHEMA,
-        }),
-      );
-
-      provisionedPlan = await base44.entities.LearningPlan.create({
-        ...formData,
-        full_plan_content: auditResult.corrected_plan,
-        current_day: 1,
-        current_phase: "intensive",
-        status: "provisioning",
-      });
-
-      await base44.entities.CheckInRecord.create({
-        plan_id: provisionedPlan.id,
-        day_number: 1,
-        date: formData.start_date || new Date().toISOString().split("T")[0],
-        scenario_type: "daily_checkin",
-        content: verified.verified_content,
-        status: "pending_answers",
-      });
-
-      const activatedPlan = await activateProvisionedPlan(provisionedPlan.id);
-      queryClient.setQueryData(ACTIVE_PLANS_QUERY_KEY, [activatedPlan]);
-      setGeneratedPlan(verified.verified_content);
-      setStage("preview");
-    } catch (generationError) {
-      console.error("Failed to create learning plan:", generationError);
-      if (provisionedPlan?.id) {
-        await base44.entities.LearningPlan
-          .update(provisionedPlan.id, { status: "generation_failed" })
-          .catch((statusError) => console.error("Failed to mark plan as failed:", statusError));
-      }
-      setError("The plan could not be completed safely. Your existing active plan was kept unchanged.");
-      setStage("error");
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (generation.status === "completed" && generation.activatedPlan) {
+      queryClient.setQueryData(ACTIVE_PLANS_QUERY_KEY, [generation.activatedPlan]);
     }
-  };
+  }, [generation.activatedPlan, generation.status, queryClient]);
+
+  useEffect(
+    () => subscribeToSetupDraft(userId, () => setDraftRevision((revision) => revision + 1)),
+    [userId],
+  );
+
+  const handleDraftChange = useCallback((nextDraft) => {
+    if (!userId) return;
+    void saveSetupDraft(userId, nextDraft)
+      .then((warning) => setDraftWarning(warning || ""))
+      .catch((error) => {
+        console.error("Could not save the setup draft.", error);
+        setDraftWarning(error.message || "Could not save the setup draft.");
+      });
+  }, [userId]);
+
+  const handleSubmit = useCallback((formData, changedFields) => {
+    if (!userId || loading) return;
+    void startLearningPlanGeneration(userId, formData, changedFields).catch((error) => {
+      console.error("Could not start learning plan generation.", error);
+      setDraftWarning(error.message || "Could not start learning plan generation.");
+    });
+  }, [loading, userId]);
+
+  const handleRetry = useCallback(() => {
+    if (!userId) return;
+    void resumeLearningPlanGeneration(userId).catch((error) => {
+      console.error("Could not resume learning plan generation.", error);
+      setDraftWarning(error.message || "Could not resume learning plan generation.");
+    });
+  }, [userId]);
+
+  const handleEdit = useCallback(() => {
+    if (!userId) return;
+    void resetLearningPlanGeneration(userId).catch((error) => {
+      console.error("Could not reset learning plan generation.", error);
+      setDraftWarning(error.message || "Could not reset learning plan generation.");
+    });
+  }, [userId]);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -122,23 +98,46 @@ export default function Setup() {
           </p>
         </div>
 
+        {(draftWarning || generation.persistenceWarning) && (
+          <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            {draftWarning || generation.persistenceWarning}
+          </div>
+        )}
+
         {stage === "form" && (
-          <SetupForm onSubmit={handleSubmit} loading={loading} />
+          <SetupForm
+            onSubmit={handleSubmit}
+            loading={loading}
+            initialForm={draft?.form}
+            initialStep={draft?.step}
+            onDraftChange={handleDraftChange}
+          />
         )}
 
         {stage === "generating" && (
-          <GeneratingProgress
-            active={true}
-            label={genStatus}
-            subLabel="Generating your personalized learning plan..."
-            durationSeconds={90}
-          />
+          <div>
+            <GeneratingProgress
+              active={true}
+              label={generation.statusLabel}
+              subLabel="Progress is saved. You can switch tabs or continue using the app."
+              progress={generation.progress}
+            />
+            <div className="flex justify-center">
+              <Button
+                variant="outline"
+                onClick={() => navigateToPage("Dashboard")}
+                className="gap-2"
+              >
+                <LayoutDashboard className="w-4 h-4" /> Continue to Dashboard
+              </Button>
+            </div>
+          </div>
         )}
 
         {stage === "preview" && (
           <div>
             <div className="bg-white rounded-xl shadow-sm p-6 md:p-10 mb-6">
-              <ContentDisplay content={generatedPlan} />
+              <ContentDisplay content={generation.verifiedContent} />
             </div>
             <div className="flex justify-center gap-4">
               <Button
@@ -146,6 +145,9 @@ export default function Setup() {
                 className="bg-slate-800 hover:bg-slate-700 text-white h-12 px-8"
               >
                 Go to Dashboard →
+              </Button>
+              <Button variant="outline" onClick={handleEdit}>
+                Create Another Plan
               </Button>
             </div>
           </div>
@@ -157,14 +159,19 @@ export default function Setup() {
               <AlertTriangle className="w-6 h-6 text-red-500" />
             </div>
             <h2 className="text-xl font-bold text-slate-800">Plan generation stopped safely</h2>
-            <p className="text-sm text-slate-500 mt-2 mb-6">{error}</p>
-            <Button
-              onClick={() => handleSubmit(planData)}
-              disabled={!planData || loading}
-              className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
-            >
-              <RotateCcw className="w-4 h-4" /> Retry
-            </Button>
+            <p className="text-sm text-slate-500 mt-2 mb-6">{generation.error}</p>
+            <div className="flex justify-center gap-3">
+              <Button
+                onClick={handleRetry}
+                disabled={!generation.formData || loading}
+                className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
+              >
+                <RotateCcw className="w-4 h-4" /> Resume from Failed Step
+              </Button>
+              <Button variant="outline" onClick={handleEdit} className="gap-2">
+                <Pencil className="w-4 h-4" /> Edit Details
+              </Button>
+            </div>
           </div>
         )}
       </div>

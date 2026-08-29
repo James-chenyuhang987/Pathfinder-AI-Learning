@@ -23,6 +23,7 @@ const contentVerificationSchema = z.object({
   issues: z.array(z.string()),
   verified_content: z.string().min(1),
 });
+const contentVerificationVerdictSchema = contentVerificationSchema.pick({ verdict: true });
 
 const gradingSchema = z.object({
   grading_report: z.string().min(1),
@@ -59,7 +60,10 @@ export const CONTENT_VERIFICATION_JSON_SCHEMA = {
   properties: {
     verdict: { type: "string", enum: ["PASS", "CORRECTED"] },
     issues: { type: "array", items: { type: "string" } },
-    verified_content: { type: "string" },
+    verified_content: {
+      type: "string",
+      description: "Use __UNCHANGED__ for PASS; otherwise return the complete corrected content.",
+    },
   },
 };
 
@@ -128,6 +132,10 @@ export function parsePlanAuditResponse(response) {
 
 export function parseContentVerificationResponse(response) {
   return contentVerificationSchema.parse(parseObject(response));
+}
+
+export function parseContentVerificationVerdict(response) {
+  return contentVerificationVerdictSchema.parse(parseObject(response)).verdict;
 }
 
 export function parseGradingResponse(response, { basicTotal = 10, advancedTotal = 5 } = {}) {

@@ -1,6 +1,7 @@
 // Central prompt engine that holds the Main Prompt + 3 Sub-Prompts
 // and orchestrates the 3-model pipeline
 import { base44 } from "@/api/base44Client";
+import { UNCHANGED_CONTENT_SENTINEL } from "@/lib/learning-content";
 
 /**
  * PromptEngine class manages the context and prompts for the learning check-in loop. 
@@ -248,7 +249,7 @@ ${dayContent}
 Return one JSON object matching the supplied response schema:
 - verdict: PASS when unchanged, otherwise CORRECTED
 - issues: concise descriptions of every issue corrected
-- verified_content: the COMPLETE final markdown content
+- verified_content: exactly "${UNCHANGED_CONTENT_SENTINEL}" when verdict is PASS; the COMPLETE corrected markdown content when verdict is CORRECTED
 
 Apply only the minimum corrections needed. Do not expand explanations or change question difficulty.`;
 }

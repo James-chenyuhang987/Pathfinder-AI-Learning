@@ -5,6 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BookOpen, Target, Shield, Clock, Calendar, ChevronRight, Zap } from "lucide-react";
+import { isSetupFieldValid } from "@/lib/learning-plan-setup";
 
 const FIELD_CONFIG = [
   {
@@ -65,9 +66,8 @@ const FIELD_CONFIG = [
   }
 ];
 
-export default function SetupForm({ onSubmit, loading }) {
-  const [step, setStep] = useState(0);
-  const [form, setForm] = useState({
+export function createDefaultSetupForm() {
+  return {
     program_name: "",
     current_foundation: "",
     total_duration: "",
@@ -78,16 +78,69 @@ export default function SetupForm({ onSubmit, loading }) {
     conflict_avoidance_end: "",
     conflict_reason: "",
     daily_available_minutes: 60
-  });
+  };
+}
+
+export default function SetupForm({
+  onSubmit,
+  loading,
+  initialForm,
+  initialStep = 0,
+  onDraftChange,
+}) {
+  const [step, setStep] = useState(() => (
+    Math.max(0, Math.min(FIELD_CONFIG.length, Number(initialStep) || 0))
+  ));
+  const [form, setForm] = useState(() => ({
+    ...createDefaultSetupForm(),
+    ...(initialForm || {}),
+  }));
+  const changedFieldsRef = React.useRef(new Set());
+  const touchedFieldsRef = React.useRef(new Set());
+  const stepChangedRef = React.useRef(false);
+  const stepTouchedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    setForm((current) => {
+      const next = {
+        ...createDefaultSetupForm(),
+        ...(initialForm || {}),
+      };
+      touchedFieldsRef.current.forEach((field) => {
+        next[field] = current[field];
+      });
+      return next;
+    });
+    if (!stepTouchedRef.current) {
+      setStep(Math.max(0, Math.min(FIELD_CONFIG.length, Number(initialStep) || 0)));
+    }
+  }, [initialForm, initialStep]);
+
+  React.useEffect(() => {
+    if (!changedFieldsRef.current.size && !stepChangedRef.current) return;
+    const changedFields = [...changedFieldsRef.current];
+    const stepChanged = stepChangedRef.current;
+    changedFieldsRef.current.clear();
+    stepChangedRef.current = false;
+    onDraftChange?.({ form, step, changedFields, stepChanged });
+  }, [form, onDraftChange, step]);
 
   const handleChange = (key, value) => {
+    changedFieldsRef.current.add(key);
+    touchedFieldsRef.current.add(key);
     setForm(prev => ({ ...prev, [key]: value }));
+  };
+
+  const handleStepChange = (nextStep) => {
+    stepChangedRef.current = true;
+    stepTouchedRef.current = true;
+    setStep(Math.max(0, Math.min(FIELD_CONFIG.length, nextStep)));
   };
 
   const isStepValid = () => {
     if (step < FIELD_CONFIG.length) {
       const field = FIELD_CONFIG[step];
-      return form[field.key] !== "" && form[field.key] !== undefined;
+      return isSetupFieldValid(form, field.key);
     }
     return true; // conflict avoidance step is optional
   };
@@ -95,7 +148,7 @@ export default function SetupForm({ onSubmit, loading }) {
   const totalSteps = FIELD_CONFIG.length + 1; // +1 for conflict avoidance
 
   const handleSubmit = () => {
-    onSubmit(form);
+    onSubmit(form, [...touchedFieldsRef.current]);
   };
 
   const renderField = (config) => {
@@ -224,7 +277,7 @@ export default function SetupForm({ onSubmit, loading }) {
       <div className="flex justify-between mt-6">
         <Button
           variant="ghost"
-          onClick={() => setStep(Math.max(0, step - 1))}
+          onClick={() => handleStepChange(step - 1)}
           disabled={step === 0}
           className="text-slate-500"
         >
@@ -232,7 +285,7 @@ export default function SetupForm({ onSubmit, loading }) {
         </Button>
         {step < totalSteps - 1 ? (
           <Button
-            onClick={() => setStep(step + 1)}
+            onClick={() => handleStepChange(step + 1)}
             disabled={!isStepValid()}
             className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
           >
@@ -241,7 +294,7 @@ export default function SetupForm({ onSubmit, loading }) {
         ) : (
           <Button
             onClick={handleSubmit}
-            disabled={loading}
+            disabled={loading || !isStepValid()}
             className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
           >
             {loading ? "Generating Plan..." : "Generate Learning Plan"}

@@ -3,6 +3,7 @@ import { supabase, supabaseConfigurationError } from "@/api/supabaseClient";
 const ENTITY_DEFINITIONS = {
   LearningPlan: {
     table: "learning_plans",
+    createColumns: ["id"],
     columns: [
       "program_name",
       "current_foundation",
@@ -112,9 +113,9 @@ function normalizeRow(row) {
   };
 }
 
-function sanitizePayload(entityName, payload) {
+function sanitizePayload(entityName, payload, additionalColumns = []) {
   const definition = ENTITY_DEFINITIONS[entityName];
-  const allowed = new Set(definition.columns);
+  const allowed = new Set([...definition.columns, ...additionalColumns]);
   const virtual = new Set(definition.virtualColumns || []);
   const result = {};
 
@@ -223,7 +224,7 @@ function createEntityAdapter(entityName) {
       assertConfigured();
       const row = unwrap(await supabase
         .from(definition.table)
-        .insert(sanitizePayload(entityName, payload))
+        .insert(sanitizePayload(entityName, payload, definition.createColumns))
         .select()
         .single());
       return (await hydrateRows(entityName, [row]))[0];
@@ -255,7 +256,7 @@ function createEntityAdapter(entityName) {
       assertConfigured();
       const rows = unwrap(await supabase
         .from(definition.table)
-        .insert(items.map((item) => sanitizePayload(entityName, item)))
+        .insert(items.map((item) => sanitizePayload(entityName, item, definition.createColumns)))
         .select());
       return hydrateRows(entityName, rows);
     },

@@ -4,6 +4,9 @@ import { createPageUrl } from "@/utils";
 import { BookOpen, LayoutDashboard, Calendar, BookMarked, Map, Menu, X, Sparkles, Users, Network, MessageSquare, ShieldCheck } from "lucide-react";
 import AuthGuard from "./components/AuthGuard";
 import { useAuth } from "@/lib/AuthContext";
+import { useLearningPlanGeneration } from "@/hooks/use-learning-plan-generation";
+import { ACTIVE_PLANS_QUERY_KEY } from "@/lib/learning-plans";
+import { useQueryClient } from "@tanstack/react-query";
 
 const STUDENT_NAV = [
   { name: "Dashboard", icon: LayoutDashboard, page: "Dashboard" },
@@ -26,6 +29,14 @@ const ADMIN_NAV = [
 function LayoutInner({ children, currentPageName }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const { user } = useAuth();
+  const generation = useLearningPlanGeneration(user?.id);
+  const queryClient = useQueryClient();
+
+  React.useEffect(() => {
+    if (generation.status === "completed" && generation.activatedPlan) {
+      queryClient.setQueryData(ACTIVE_PLANS_QUERY_KEY, [generation.activatedPlan]);
+    }
+  }, [generation.activatedPlan, generation.status, queryClient]);
 
   const appRole = user?.app_role || "student";
   const sysRole = user?.role;
@@ -124,6 +135,26 @@ function LayoutInner({ children, currentPageName }) {
 
       {/* Main content */}
       <main className="flex-1 md:ml-60 mt-14 md:mt-0">
+        {(generation.status === "running" || generation.status === "failed") && (
+          <Link
+            to={createPageUrl("Setup")}
+            className={`flex items-center justify-between gap-4 px-4 py-3 text-sm border-b ${
+              generation.status === "failed"
+                ? "bg-red-50 border-red-100 text-red-700"
+                : "bg-blue-50 border-blue-100 text-blue-700"
+            }`}
+          >
+            <span className="flex items-center gap-2 font-medium">
+              <Sparkles className="w-4 h-4" />
+              {generation.status === "failed"
+                ? "Learning plan generation needs attention"
+                : generation.persistenceWarning || generation.statusLabel}
+            </span>
+            <span className="text-xs font-semibold">
+              {generation.status === "failed" ? "Resume" : `${generation.progress}%`}
+            </span>
+          </Link>
+        )}
         {children}
       </main>
     </div>

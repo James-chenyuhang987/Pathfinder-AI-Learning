@@ -1,25 +1,33 @@
 import React, { useEffect, useState } from "react";
 
-export default function GeneratingProgress({ active, label, subLabel, durationSeconds = 45 }) {
-  const [progress, setProgress] = useState(0);
+export default function GeneratingProgress({
+  active,
+  label,
+  subLabel,
+  durationSeconds = 45,
+  progress: explicitProgress = undefined,
+}) {
+  const [estimatedProgress, setEstimatedProgress] = useState(0);
 
   useEffect(() => {
+    if (explicitProgress !== undefined) return undefined;
     if (!active) {
-      setProgress(0);
-      return;
+      setEstimatedProgress(0);
+      return undefined;
     }
-    setProgress(0);
+    setEstimatedProgress(0);
     const interval = setInterval(() => {
-      setProgress(p => {
+      setEstimatedProgress(p => {
         if (p >= 95) return p;
         const increment = p < 30 ? 2.5 : p < 60 ? 1.2 : p < 85 ? 0.5 : 0.15;
         return Math.min(95, p + increment);
       });
     }, (durationSeconds * 1000) / 100);
     return () => clearInterval(interval);
-  }, [active, durationSeconds]);
+  }, [active, durationSeconds, explicitProgress]);
 
   if (!active) return null;
+  const progress = explicitProgress ?? estimatedProgress;
 
   return (
     <div className="text-center py-16 px-4">
