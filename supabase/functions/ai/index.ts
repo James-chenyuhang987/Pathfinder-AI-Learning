@@ -82,16 +82,19 @@ async function callModel(
     model,
     messages: requestMessages,
     temperature: responseSchema ? 0.1 : 0.5,
+    max_tokens: 8192,
   };
-  if (responseSchema && Deno.env.get("AI_JSON_SCHEMA_MODE") === "enabled") {
-    requestBody.response_format = {
-      type: "json_schema",
-      json_schema: {
-        name: "pathfinder_response",
-        strict: true,
-        schema: responseSchema,
-      },
-    };
+  if (responseSchema) {
+    requestBody.response_format = Deno.env.get("AI_JSON_SCHEMA_MODE") === "enabled"
+      ? {
+        type: "json_schema",
+        json_schema: {
+          name: "pathfinder_response",
+          strict: true,
+          schema: responseSchema,
+        },
+      }
+      : { type: "json_object" };
   }
 
   let response: Response;
@@ -116,7 +119,11 @@ async function callModel(
   }
 
   const payload = await response.json();
-  const content = payload?.choices?.[0]?.message?.content;
+  const choice = payload?.choices?.[0];
+  if (choice?.finish_reason === "length") {
+    throw new HttpError(502, "The AI response exceeded the output limit.");
+  }
+  const content = choice?.message?.content;
   if (typeof content !== "string" || !content.trim()) {
     throw new HttpError(502, "The AI provider returned an empty response.");
   }

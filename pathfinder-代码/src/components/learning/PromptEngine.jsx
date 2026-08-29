@@ -222,7 +222,7 @@ Rule 7 — NO REDUNDANT CONTENT: No motivational filler, no off-topic extensions
 
 === YOUR OUTPUT ===
 Return one JSON object matching the supplied response schema:
-- audit_passed: true only when the corrected plan satisfies every rule
+- audit_passed: evaluate the corrected_plan, not the original input. Set it to false only when the user's constraints are mutually impossible and no safe corrected plan can be produced. Issues that you successfully correct do not make it false.
 - issues: concise descriptions of every issue found and correction applied
 - corrected_plan: the COMPLETE corrected markdown plan; never truncate or summarize it
 - day_1_themes: Day 1 knowledge point topics only, clearly tagged minimum or sprint

@@ -5,7 +5,7 @@ import { navigateToPage } from "@/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, BookOpen, Calendar, Target, ArrowRight, Plus, BarChart3, BookMarked, Clock, Sparkles, Network, MessageSquare } from "lucide-react";
+import { Loader2, BookOpen, Calendar, Target, ArrowRight, Plus, BarChart3, BookMarked, Clock, Sparkles, Network, MessageSquare, AlertTriangle } from "lucide-react";
 import ProgressStats from "../components/learning/ProgressStats";
 import SocraticChatPanel from "../components/learning/SocraticChatPanel";
 import DailyReminder from "../components/DailyReminder";
@@ -16,10 +16,15 @@ import {
 } from "@/lib/learning-plans";
 
 export default function Dashboard() {
-  const { data: plans, isLoading: plansLoading } = useQuery({
+  const {
+    data: plans = [],
+    error: plansError,
+    isFetching: plansFetching,
+    isLoading: plansLoading,
+    refetch: refetchPlans,
+  } = useQuery({
     queryKey: ACTIVE_PLANS_QUERY_KEY,
     queryFn: () => fetchActivePlans(),
-    initialData: []
   });
 
   const activePlan = selectActivePlan(plans);
@@ -38,10 +43,30 @@ export default function Dashboard() {
     initialData: []
   });
 
-  if (plansLoading) {
+  if (plansLoading || (!activePlan && plansFetching)) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
+      </div>
+    );
+  }
+
+  if (plansError) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="max-w-md text-center">
+          <div className="w-16 h-16 bg-red-50 rounded-2xl flex items-center justify-center mx-auto mb-6">
+            <AlertTriangle className="w-8 h-8 text-red-500" />
+          </div>
+          <h2 className="text-2xl font-bold text-slate-800 mb-2">Learning Plan Unavailable</h2>
+          <p className="text-slate-500 mb-6">Your plan could not be loaded. Retry before creating another one.</p>
+          <Button
+            onClick={() => refetchPlans()}
+            className="bg-slate-800 hover:bg-slate-700 text-white"
+          >
+            Retry
+          </Button>
+        </div>
       </div>
     );
   }

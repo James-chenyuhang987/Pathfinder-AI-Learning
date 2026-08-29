@@ -32,7 +32,8 @@ supabase functions deploy ai
 
 `AI_BASE_URL` may point to another OpenAI-compatible Chat Completions endpoint.
 Set `AI_JSON_SCHEMA_MODE=enabled` only when that provider supports OpenAI's strict
-JSON Schema response format.
+JSON Schema response format. Other providers must support JSON object mode for
+structured responses.
 
 In Supabase Auth URL Configuration, set the site URL and allowed redirect URL to:
 
