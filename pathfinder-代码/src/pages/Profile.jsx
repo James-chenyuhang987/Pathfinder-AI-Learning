@@ -181,28 +181,26 @@ export default function Profile() {
 
         <Card className="overflow-hidden border-0 shadow-sm">
           <div className="h-24 bg-gradient-to-r from-slate-900 via-violet-950 to-slate-900" />
-          <CardContent className="relative px-6 pb-6">
-            <div className="-mt-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div className="flex items-end gap-4">
-                <div className="flex h-20 w-20 items-center justify-center rounded-2xl border-4 border-white bg-gradient-to-br from-violet-500 to-sky-500 text-2xl font-bold text-white shadow-md">
-                  {initials}
-                </div>
-                <div className="pb-1">
-                  <h2 className="text-xl font-bold text-slate-800">
-                    {user?.full_name || user?.email?.split("@")[0]}
-                  </h2>
-                  <div className="mt-1 flex flex-wrap items-center gap-2">
-                    <Badge variant="secondary">{roleLabel}</Badge>
-                    <span className="flex items-center gap-1 text-xs text-slate-500">
-                      <Mail className="h-3.5 w-3.5" />
-                      {user?.email}
-                    </span>
-                  </div>
+          <CardContent className="relative px-6 pb-6 pt-14 sm:pl-32 sm:pt-6">
+            <div className="absolute -top-10 left-6 flex h-20 w-20 items-center justify-center rounded-2xl border-4 border-white bg-gradient-to-br from-violet-500 to-sky-500 text-2xl font-bold text-white shadow-md">
+              {initials}
+            </div>
+            <div className="flex flex-col gap-4 sm:min-h-14 sm:flex-row sm:items-end sm:justify-between">
+              <div className="min-w-0">
+                <h2 className="break-words text-xl font-bold text-slate-800">
+                  {user?.full_name || user?.email?.split("@")[0]}
+                </h2>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary">{roleLabel}</Badge>
+                  <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
+                    <Mail className="h-3.5 w-3.5 shrink-0" />
+                    <span className="break-all">{user?.email}</span>
+                  </span>
                 </div>
               </div>
               {user?.created_date && (
-                <span className="flex items-center gap-1.5 text-xs text-slate-400">
-                  <CalendarDays className="h-3.5 w-3.5" />
+                <span className="flex shrink-0 items-center gap-1.5 text-xs text-slate-400">
+                  <CalendarDays className="h-3.5 w-3.5 shrink-0" />
                   {t("profile.memberSince")} {formatDate(user.created_date)}
                 </span>
               )}
