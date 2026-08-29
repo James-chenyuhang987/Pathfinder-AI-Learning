@@ -1,13 +1,18 @@
 import React from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createPageUrl } from "@/utils";
+import { navigateToPage } from "@/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, BookMarked, Filter } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import ErrorBookTable from "../components/learning/ErrorBookTable";
+import {
+  ACTIVE_PLANS_QUERY_KEY,
+  fetchActivePlans,
+  selectActivePlan,
+} from "@/lib/learning-plans";
 
 export default function ErrorBook() {
   const [filter, setFilter] = React.useState("all");
@@ -15,11 +20,11 @@ export default function ErrorBook() {
   const queryClient = useQueryClient();
 
   const { data: plans } = useQuery({
-    queryKey: ['plans'],
-    queryFn: () => base44.entities.LearningPlan.list('-created_date', 1),
+    queryKey: ACTIVE_PLANS_QUERY_KEY,
+    queryFn: () => fetchActivePlans(),
     initialData: []
   });
-  const plan = plans[0];
+  const plan = selectActivePlan(plans);
 
   const { data: errors, isLoading } = useQuery({
     queryKey: ['errors', plan?.id],
@@ -32,7 +37,7 @@ export default function ErrorBook() {
     await base44.entities.ErrorBookEntry.update(error.id, {
       review_completed: !error.review_completed
     });
-    queryClient.invalidateQueries({ queryKey: ['errors'] });
+    queryClient.invalidateQueries({ queryKey: ['errors', plan?.id] });
   };
 
   const filteredErrors = errors.filter(e => {
@@ -58,7 +63,7 @@ export default function ErrorBook() {
         <div className="flex items-center justify-between mb-6">
           <Button
             variant="ghost"
-            onClick={() => window.location.href = createPageUrl("Dashboard")}
+            onClick={() => navigateToPage("Dashboard")}
             className="text-slate-500 gap-2"
           >
             <ArrowLeft className="w-4 h-4" /> Dashboard

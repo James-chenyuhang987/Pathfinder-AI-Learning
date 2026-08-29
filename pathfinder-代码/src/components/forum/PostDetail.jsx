@@ -6,7 +6,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { ArrowLeft, Bot, ThumbsUp, Send, Loader2, Zap, MessageCircle } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { formatDistanceToNow } from "date-fns";
-import { buildParticipateInDiscussionPrompt } from "../learning/PromptEngine";
 
 function Comment({ comment, user, onUpvote }) {
   const hasUpvoted = Array.isArray(comment.upvoted_by) && user?.email && comment.upvoted_by.includes(user.email);
@@ -51,6 +50,7 @@ export default function PostDetail({ postId, user, onBack }) {
   const [newComment, setNewComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [aiResponding, setAiResponding] = useState(false);
+  const [actionError, setActionError] = useState("");
   const bottomRef = useRef(null);
   const qc = useQueryClient();
 
@@ -71,64 +71,72 @@ export default function PostDetail({ postId, user, onBack }) {
     if (!user || !post) return;
     const upvoted_by = Array.isArray(post.upvoted_by) ? post.upvoted_by : [];
     if (upvoted_by.includes(user.email)) return;
-    await base44.entities.ForumPost.update(postId, {
-      upvotes: (post.upvotes || 0) + 1,
-      upvoted_by: [...upvoted_by, user.email]
-    });
-    qc.invalidateQueries({ queryKey: ["forum_post", postId] });
-    qc.invalidateQueries({ queryKey: ["forum_posts_approved"] });
+    setActionError("");
+    try {
+      await base44.operations.upvoteForumPost(postId);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["forum_post", postId] }),
+        qc.invalidateQueries({ queryKey: ["forum_posts_approved"] }),
+      ]);
+    } catch (upvoteError) {
+      console.error("Failed to upvote forum post:", upvoteError);
+      setActionError("Your upvote could not be saved. Please retry.");
+    }
   };
 
   const handleUpvoteComment = async (comment) => {
     if (!user) return;
     const upvoted_by = Array.isArray(comment.upvoted_by) ? comment.upvoted_by : [];
     if (upvoted_by.includes(user.email)) return;
-    await base44.entities.ForumComment.update(comment.id, {
-      upvotes: (comment.upvotes || 0) + 1,
-      upvoted_by: [...upvoted_by, user.email]
-    });
-    qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
+    setActionError("");
+    try {
+      await base44.operations.upvoteForumComment(comment.id);
+      await qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
+    } catch (upvoteError) {
+      console.error("Failed to upvote forum comment:", upvoteError);
+      setActionError("Your upvote could not be saved. Please retry.");
+    }
   };
 
   const handleSubmit = async () => {
     if (!newComment.trim() || submitting) return;
     setSubmitting(true);
+    setActionError("");
     const text = newComment;
     setNewComment("");
 
-    await base44.entities.ForumComment.create({
-      post_id: postId,
-      content: text,
-      author_email: user?.email || "anonymous",
-      author_name: user?.full_name || user?.email?.split("@")[0] || "Anonymous",
-      is_ai: false,
-      upvotes: 0,
-      upvoted_by: []
-    });
-    qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
-    setSubmitting(false);
+    try {
+      await base44.entities.ForumComment.create({
+        post_id: postId,
+        content: text,
+        author_email: user?.email || "anonymous",
+        author_name: user?.full_name || user?.email?.split("@")[0] || "Anonymous",
+        is_ai: false,
+        upvotes: 0,
+        upvoted_by: [],
+      });
+      await qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
+    } catch (submissionError) {
+      console.error("Failed to submit forum comment:", submissionError);
+      setNewComment(text);
+      setActionError("Your reply was not saved. Please retry.");
+      return;
+    } finally {
+      setSubmitting(false);
+    }
 
     // AI joins the discussion ~60% of the time
     if (Math.random() > 0.4 && post) {
       setAiResponding(true);
       try {
-        const ctx = comments.slice(-4).map(c => `${c.is_ai ? "AI" : c.author_name}: ${c.content}`).join("\n");
-        const aiReply = await base44.integrations.Core.InvokeLLM({
-          prompt: buildParticipateInDiscussionPrompt(post, ctx, user, text),
-          model: "claude_sonnet_4_6"
-        });
-        await base44.entities.ForumComment.create({
-          post_id: postId,
-          content: aiReply,
-          author_email: "ai@system",
-          author_name: "Socratic AI",
-          is_ai: true,
-          upvotes: 0,
-          upvoted_by: []
-        });
-        qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
-      } catch (_) {}
-      setAiResponding(false);
+        await base44.operations.createForumReply(postId);
+        await qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
+      } catch (aiReplyError) {
+        console.error("Failed to add AI forum reply:", aiReplyError);
+        setActionError("Your reply was saved, but the AI guide could not join this discussion.");
+      } finally {
+        setAiResponding(false);
+      }
     }
   };
 
@@ -217,10 +225,16 @@ export default function PostDetail({ postId, user, onBack }) {
 
         {/* Input */}
         <div className="bg-slate-800/60 border border-slate-700/50 rounded-2xl p-4 sticky bottom-4">
+          {actionError && (
+            <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-sm text-red-300">
+              {actionError}
+            </div>
+          )}
           <Textarea
             value={newComment}
             onChange={e => setNewComment(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter" && e.ctrlKey) handleSubmit(); }}
+            disabled={submitting}
             placeholder="Share your thoughts, challenge an assumption, or ask a follow-up… (Ctrl+Enter to send)"
             rows={3}
             className="bg-slate-700/50 border-slate-600 text-white placeholder-slate-500 focus:border-violet-500 resize-none mb-3"

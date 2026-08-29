@@ -1,18 +1,31 @@
-import React, { useState, useEffect } from "react";
+import React, { useRef, useState, useEffect } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createPageUrl } from "@/utils";
+import { navigateToPage } from "@/utils";
 import ContentDisplay from "../components/learning/ContentDisplay";
 import AnswerSubmission from "../components/learning/AnswerSubmission";
 import {
   buildContentGeneratorPrompt,
   buildGradingPrompt,
-  buildConflictAvoidancePrompt
+  buildConflictAvoidancePrompt,
+  buildContentVerifierPrompt,
 } from "../components/learning/PromptEngine";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Loader2, ArrowLeft, ChevronRight, Zap, Flame, Shield, Trophy, Star, Target, Swords } from "lucide-react";
+import { ArrowLeft, ChevronRight, Zap, Flame, Shield, Trophy, Star, Target, Swords } from "lucide-react";
 import GeneratingProgress from "../components/learning/GeneratingProgress";
+import {
+  CONTENT_VERIFICATION_JSON_SCHEMA,
+  GRADING_JSON_SCHEMA,
+  parseContentVerificationResponse,
+  parseGradingResponse,
+} from "@/lib/llm-responses";
+import {
+  ACTIVE_PLANS_QUERY_KEY,
+  fetchActivePlan,
+  fetchActivePlans,
+  selectActivePlan,
+} from "@/lib/learning-plans";
+import { toast } from "@/components/ui/use-toast";
 
 function XPBar({ current, max, label }) {
   const pct = Math.min(100, Math.round((current / max) * 100));
@@ -84,13 +97,15 @@ export default function DailyCheckIn() {
   const [genStatus, setGenStatus] = useState("");
   const [viewMode, setViewMode] = useState("content");
   const [xpAnimated, setXpAnimated] = useState(false);
+  const operationRef = useRef(false);
+  const answerDraftRef = useRef(null);
 
   const { data: plans } = useQuery({
-    queryKey: ['plans'],
-    queryFn: () => base44.entities.LearningPlan.list('-created_date', 1),
+    queryKey: ACTIVE_PLANS_QUERY_KEY,
+    queryFn: () => fetchActivePlans(),
     initialData: []
   });
-  const plan = plans[0];
+  const plan = selectActivePlan(plans);
 
   const { data: records } = useQuery({
     queryKey: ['records', plan?.id],
@@ -138,138 +153,286 @@ export default function DailyCheckIn() {
   }
 
   const generateNewDay = async () => {
-    if (!plan) return;
+    if (!plan || operationRef.current) return;
+    operationRef.current = true;
     setLoading(true);
     setViewMode("content");
-    // Use the latest completed record's day as the source of truth
-    const latestDay = records[0]?.day_number || 0;
-    const nextDay = latestDay + 1;
-    const today = new Date().toISOString().split('T')[0];
-    const isConflict = plan.conflict_avoidance_start && plan.conflict_avoidance_end &&
-      today >= plan.conflict_avoidance_start && today <= plan.conflict_avoidance_end;
-    const yesterday = records.find(r => r.day_number === plan.current_day && r.status === 'completed');
-    const needsConsolidation = yesterday && yesterday.basic_accuracy < 60;
-
-    // Only pass last 5 errors to reduce token load
-    const recentErrors = errors.slice(0, 5);
-
-    if (isConflict) {
-      setGenStatus("🛡️ Generating conflict avoidance content...");
-      const result = await base44.integrations.Core.InvokeLLM({
-        prompt: buildConflictAvoidancePrompt(plan, nextDay, recentErrors),
-      });
-      await base44.entities.CheckInRecord.create({
-        plan_id: plan.id, day_number: nextDay, date: today,
-        scenario_type: "conflict_avoidance", content: result, status: "pending_answers"
-      });
-    } else {
-      let dayContext = `Day ${nextDay} of the plan.`;
-      if (needsConsolidation) dayContext += `\n⚠️ SCHEDULE FIT RULE: Previous day basic accuracy was ${yesterday.basic_accuracy}% (<60%). SUSPEND new content. Do SPECIALIZED CONSOLIDATION.`;
-      if (plan.full_plan_content) {
-        const planSection = extractDayFromPlan(plan.full_plan_content, nextDay);
-        if (planSection) dayContext += `\n\nFrom the master plan:\n${planSection}`;
+    try {
+      const activePlan = await fetchActivePlan();
+      if (!activePlan || activePlan.id !== plan.id) {
+        throw new Error("The active plan changed. Reload before generating the next mission.");
       }
-      const last2 = records.filter(r => r.status === 'completed').slice(0, 2);
-      if (last2.length === 2 && last2.every(r => r.basic_accuracy >= 90)) {
-        dayContext += `\n📈 SCHEDULE FIT RULE: User ≥90% for 2 consecutive days. Increase speed by 20%.`;
-      }
-      setGenStatus("📚 Generating today's mission content...");
-      const contentResult = await base44.integrations.Core.InvokeLLM({
-        prompt: buildContentGeneratorPrompt(plan, dayContext, nextDay, recentErrors),
-      });
-      await base44.entities.CheckInRecord.create({
-        plan_id: plan.id, day_number: nextDay, date: today,
-        scenario_type: "daily_checkin", content: contentResult, status: "pending_answers"
-      });
-    }
 
-    // Verify plan still exists before updating
-    const freshPlans = await base44.entities.LearningPlan.list('-created_date', 1);
-    if (freshPlans[0]?.id === plan.id) {
+      const freshRecords = await base44.entities.CheckInRecord.filter(
+        { plan_id: plan.id },
+        "-day_number",
+        100,
+      );
+      const unfinished = freshRecords.find(
+        (record) => record.status === "pending_answers" || record.status === "pending_grading",
+      );
+      if (unfinished) {
+        await queryClient.invalidateQueries({ queryKey: ["records", plan.id] });
+        toast({
+          title: "Finish the current mission first",
+          description: `Day ${unfinished.day_number} is still awaiting answers or grading.`,
+        });
+        return;
+      }
+
+      const latestDay = freshRecords[0]?.day_number || 0;
+      const nextDay = latestDay + 1;
+      const today = new Date().toISOString().split("T")[0];
+      const isConflict = Boolean(
+        plan.conflict_avoidance_start &&
+        plan.conflict_avoidance_end &&
+        today >= plan.conflict_avoidance_start &&
+        today <= plan.conflict_avoidance_end
+      );
+      const scenarioType = isConflict ? "conflict_avoidance" : "daily_checkin";
+      const yesterday = freshRecords.find(
+        (record) => record.day_number === latestDay && record.status === "completed",
+      );
+      const needsConsolidation = yesterday?.basic_accuracy < 60;
+      const recentErrors = errors.slice(0, 5);
+      let generatedContent;
+
+      if (isConflict) {
+        setGenStatus("🛡️ Generating conflict avoidance content...");
+        generatedContent = await base44.integrations.Core.InvokeLLM({
+          prompt: buildConflictAvoidancePrompt(plan, nextDay, recentErrors),
+        });
+      } else {
+        let dayContext = `Day ${nextDay} of the plan.`;
+        if (needsConsolidation) {
+          dayContext += `\n⚠️ SCHEDULE FIT RULE: Previous day basic accuracy was ${yesterday.basic_accuracy}% (<60%). SUSPEND new content. Do SPECIALIZED CONSOLIDATION.`;
+        }
+        if (plan.full_plan_content) {
+          const planSection = extractDayFromPlan(plan.full_plan_content, nextDay);
+          if (planSection) dayContext += `\n\nFrom the master plan:\n${planSection}`;
+        }
+        const last2 = freshRecords.filter((record) => record.status === "completed").slice(0, 2);
+        if (last2.length === 2 && last2.every((record) => record.basic_accuracy >= 90)) {
+          dayContext += "\n📈 SCHEDULE FIT RULE: User ≥90% for 2 consecutive days. Increase speed by 20%.";
+        }
+        setGenStatus("📚 Generating today's mission content...");
+        generatedContent = await base44.integrations.Core.InvokeLLM({
+          prompt: buildContentGeneratorPrompt(plan, dayContext, nextDay, recentErrors),
+        });
+      }
+
+      setGenStatus("✅ Verifying lesson and practice alignment...");
+      const verified = parseContentVerificationResponse(
+        await base44.integrations.Core.InvokeLLM({
+          prompt: buildContentVerifierPrompt(plan, generatedContent, scenarioType),
+          response_json_schema: CONTENT_VERIFICATION_JSON_SCHEMA,
+        }),
+      );
+
+      const latestActivePlan = await fetchActivePlan();
+      if (!latestActivePlan || latestActivePlan.id !== plan.id) {
+        throw new Error("The active plan changed while content was being generated.");
+      }
+      const recordsBeforeCreate = await base44.entities.CheckInRecord.filter(
+        { plan_id: plan.id },
+        "-day_number",
+        100,
+      );
+      if (recordsBeforeCreate.some((record) => record.day_number === nextDay)) {
+        await queryClient.invalidateQueries({ queryKey: ["records", plan.id] });
+        throw new Error(`Day ${nextDay} was already generated in another session.`);
+      }
+
+      await base44.entities.CheckInRecord.create({
+        plan_id: plan.id,
+        day_number: nextDay,
+        date: today,
+        scenario_type: scenarioType,
+        content: verified.verified_content,
+        status: "pending_answers",
+      });
       await base44.entities.LearningPlan.update(plan.id, {
         current_day: nextDay,
-        current_phase: isConflict ? "conflict_avoidance" : plan.current_phase
+        current_phase: isConflict
+          ? "conflict_avoidance"
+          : plan.current_phase === "conflict_avoidance"
+            ? "intensive"
+            : plan.current_phase,
       });
-    }
 
-    await queryClient.invalidateQueries({ queryKey: ['records', plan.id] });
-    await queryClient.invalidateQueries({ queryKey: ['plans'] });
-    setLoading(false);
-    setGenStatus("");
-    setViewMode("content");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["records", plan.id] }),
+        queryClient.invalidateQueries({ queryKey: ACTIVE_PLANS_QUERY_KEY }),
+      ]);
+      setViewMode("content");
+    } catch (generationError) {
+      console.error("Failed to generate daily content:", generationError);
+      toast({
+        variant: "destructive",
+        title: "Could not generate the next mission",
+        description: generationError.message || "Please retry without losing your current progress.",
+      });
+    } finally {
+      operationRef.current = false;
+      setLoading(false);
+      setGenStatus("");
+    }
   };
 
   const handleAnswerSubmit = async (answers) => {
-    if (!currentRecord || !plan) return;
+    if (!currentRecord || !plan || operationRef.current) return;
+    operationRef.current = true;
     setLoading(true);
-
-    // Re-fetch the record to ensure it still exists before updating
-    const freshRecords = await base44.entities.CheckInRecord.filter({ plan_id: plan.id }, '-day_number', 1);
-    const freshRecord = freshRecords[0];
-    if (!freshRecord || freshRecord.id !== currentRecord.id) {
-      // Record no longer exists or changed, refresh and bail
-      await queryClient.invalidateQueries({ queryKey: ['records', plan.id] });
-      setLoading(false);
-      return;
-    }
-
-    await base44.entities.CheckInRecord.update(currentRecord.id, {
-      user_answers_basic: answers.basic,
-      user_answers_advanced: answers.advanced,
-      status: "pending_grading"
-    });
     setGenStatus("⚔️ Grading your battle performance...");
-    // Truncate day content to avoid token limit / network timeout
-    const truncatedContent = (currentRecord.content || "").slice(0, 3000);
-    const gradingResult = await base44.integrations.Core.InvokeLLM({
-      prompt: buildGradingPrompt(plan, truncatedContent, answers.formatted, errors.slice(0, 5)),
-    });
-
-    let basicAccuracy = 0, advancedAccuracy = 0, newErrors = [];
-    const jsonMatch = gradingResult.match(/```json\s*([\s\S]*?)```/);
-    if (jsonMatch) {
-      try {
-        const parsed = JSON.parse(jsonMatch[1]);
-        basicAccuracy = Math.round((parsed.basic_correct / parsed.basic_total) * 100);
-        advancedAccuracy = parsed.advanced_total > 0 ? Math.round((parsed.advanced_correct / parsed.advanced_total) * 100) : 0;
-        newErrors = parsed.new_errors || [];
-      } catch (e) {
-        const basicMatch = gradingResult.match(/Basic.*?(\d+).*?\/.*?10.*?(\d+)%/);
-        if (basicMatch) basicAccuracy = parseInt(basicMatch[2]);
+    answerDraftRef.current = { recordId: currentRecord.id, ...answers };
+    let answersPersisted = false;
+    try {
+      const matchingRecords = await base44.entities.CheckInRecord.filter({ id: currentRecord.id });
+      const freshRecord = matchingRecords[0];
+      if (
+        !freshRecord ||
+        freshRecord.plan_id !== plan.id ||
+        !["pending_answers", "pending_grading"].includes(freshRecord.status)
+      ) {
+        throw new Error("This mission is no longer available for grading.");
       }
-    }
 
-    if (newErrors.length > 0) {
-      await base44.entities.ErrorBookEntry.bulkCreate(
-        newErrors.map(err => ({
-          plan_id: plan.id,
-          error_date: currentRecord.date || new Date().toISOString().split('T')[0],
-          day_number: currentRecord.day_number,
-          original_question: err.original_question,
-          question_condensed: err.question_condensed,
-          user_answer: err.user_answer,
-          correct_answer: err.correct_answer,
-          error_reason: err.error_reason,
-          core_test_point: err.core_test_point,
-          question_type: err.question_type || "basic",
-          review_completed: false,
-          error_count: 1
-        }))
+      await base44.entities.CheckInRecord.update(freshRecord.id, {
+        user_answers_basic: answers.basic,
+        user_answers_advanced: answers.advanced,
+        status: "pending_grading",
+      });
+      answersPersisted = true;
+
+      const isConflict = freshRecord.scenario_type === "conflict_avoidance";
+      const advancedTotal = isConflict ? 0 : 5;
+      const gradingResult = await base44.integrations.Core.InvokeLLM({
+        prompt: buildGradingPrompt(
+          plan,
+          freshRecord.content,
+          answers.formatted,
+          errors.slice(0, 5),
+          freshRecord.scenario_type,
+        ),
+        response_json_schema: GRADING_JSON_SCHEMA,
+      });
+      const parsed = parseGradingResponse(gradingResult, {
+        basicTotal: 10,
+        advancedTotal,
+      });
+      if (isConflict && parsed.new_errors.some((entry) => entry.question_type === "advanced")) {
+        throw new Error("The grading response included advanced errors for a review-only mission.");
+      }
+
+      const basicAccuracy = Math.round((parsed.basic_correct / parsed.basic_total) * 100);
+      const advancedAccuracy = advancedTotal
+        ? Math.round((parsed.advanced_correct / parsed.advanced_total) * 100)
+        : null;
+      const overallAccuracy = Math.round(
+        ((parsed.basic_correct + parsed.advanced_correct) /
+          (parsed.basic_total + parsed.advanced_total)) * 100,
       );
+
+      if (parsed.new_errors.length > 0) {
+        const existingDayErrors = await base44.entities.ErrorBookEntry.filter({
+          plan_id: plan.id,
+          day_number: freshRecord.day_number,
+        });
+        const existingKeys = new Set(
+          existingDayErrors.map((entry) =>
+            `${entry.question_type}|${entry.original_question}|${entry.user_answer}`),
+        );
+        const errorEntries = parsed.new_errors
+          .filter((entry) =>
+            !existingKeys.has(`${entry.question_type}|${entry.original_question}|${entry.user_answer}`))
+          .map((entry) => ({
+            plan_id: plan.id,
+            check_in_id: freshRecord.id,
+            error_date: freshRecord.date || new Date().toISOString().split("T")[0],
+            day_number: freshRecord.day_number,
+            original_question: entry.original_question,
+            question_condensed: entry.question_condensed,
+            user_answer: entry.user_answer,
+            correct_answer: entry.correct_answer,
+            error_reason: entry.error_reason,
+            core_test_point: entry.core_test_point,
+            question_type: entry.question_type,
+            review_completed: false,
+            error_count: 1,
+          }));
+        if (errorEntries.length > 0) {
+          await base44.entities.ErrorBookEntry.bulkCreate(errorEntries);
+        }
+      }
+
+      const priorCompleted = records
+        .filter((record) => record.status === "completed" && record.id !== freshRecord.id)
+        .sort((a, b) => b.day_number - a.day_number);
+      const highAccuracyStreak =
+        overallAccuracy >= 90 && priorCompleted[0]?.overall_accuracy >= 90;
+      const adaptiveMessage = overallAccuracy < 60
+        ? "📌 Accuracy below 60% — Tomorrow will include a consolidation day."
+        : highAccuracyStreak
+          ? "🚀 Two consecutive days at 90%+ — The plan will accelerate."
+          : "";
+
+      await base44.entities.CheckInRecord.update(freshRecord.id, {
+        grading_result: parsed.grading_report,
+        basic_accuracy: basicAccuracy,
+        advanced_accuracy: advancedAccuracy,
+        overall_accuracy: overallAccuracy,
+        adaptive_message: adaptiveMessage,
+        status: "completed",
+      });
+
+      const targetPhase = isConflict
+        ? null
+        : overallAccuracy < 60
+          ? "intensive"
+          : highAccuracyStreak
+            ? "accelerated"
+            : null;
+      if (targetPhase) {
+        try {
+          const latestActivePlan = await fetchActivePlan();
+          if (!latestActivePlan || latestActivePlan.id !== plan.id) {
+            throw new Error("The active plan changed before adaptation was applied.");
+          }
+          await base44.entities.LearningPlan.update(plan.id, { current_phase: targetPhase });
+        } catch (adaptationError) {
+          console.error("Grading completed but plan adaptation failed:", adaptationError);
+          toast({
+            variant: "destructive",
+            title: "Answers graded; plan adaptation needs retry",
+            description: adaptationError.message,
+          });
+        }
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["records", plan.id] }),
+        queryClient.invalidateQueries({ queryKey: ["errors", plan.id] }),
+        queryClient.invalidateQueries({ queryKey: ["error_book_graph", plan.id] }),
+        queryClient.invalidateQueries({ queryKey: ACTIVE_PLANS_QUERY_KEY }),
+      ]);
+      answerDraftRef.current = null;
+      setViewMode("grading");
+    } catch (gradingError) {
+      console.error("Failed to grade answers:", gradingError);
+      toast({
+        variant: "destructive",
+        title: "Grading could not be completed",
+        description: answersPersisted
+          ? `${gradingError.message || "The response was invalid."} Your answers were saved; retry grading when ready.`
+          : `${gradingError.message || "The response was invalid."} Your answers remain on this page but were not saved; retry before leaving.`,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["records", plan.id] });
+      setViewMode("answers");
+    } finally {
+      operationRef.current = false;
+      setLoading(false);
+      setGenStatus("");
     }
-
-    await base44.entities.CheckInRecord.update(currentRecord.id, {
-      grading_result: gradingResult,
-      basic_accuracy: basicAccuracy,
-      advanced_accuracy: advancedAccuracy,
-      status: "completed"
-    });
-
-    await queryClient.invalidateQueries({ queryKey: ['records', plan.id] });
-    await queryClient.invalidateQueries({ queryKey: ['errors', plan.id] });
-    setLoading(false);
-    setGenStatus("");
-    setViewMode("grading");
   };
 
   function extractDayFromPlan(planText, dayNum) {
@@ -283,7 +446,7 @@ export default function DailyCheckIn() {
       <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex items-center justify-center">
         <div className="text-center">
           <p className="text-slate-400 mb-4">No active mission found</p>
-          <Button onClick={() => window.location.href = createPageUrl("Setup")} className="bg-amber-500 hover:bg-amber-400 text-white">
+          <Button onClick={() => navigateToPage("Setup")} className="bg-amber-500 hover:bg-amber-400 text-white">
             Start Your Journey
           </Button>
         </div>
@@ -301,7 +464,7 @@ export default function DailyCheckIn() {
 
         {/* Top bar */}
         <div className="flex items-center justify-between mb-4">
-          <Button variant="ghost" onClick={() => window.location.href = createPageUrl("Dashboard")}
+          <Button variant="ghost" onClick={() => navigateToPage("Dashboard")}
             className="text-slate-500 gap-2 hover:text-slate-700">
             <ArrowLeft className="w-4 h-4" /> Base
           </Button>
@@ -434,6 +597,16 @@ export default function DailyCheckIn() {
                     onSubmit={handleAnswerSubmit}
                     loading={loading}
                     scenarioType={currentRecord.scenario_type}
+                    initialBasic={
+                      answerDraftRef.current?.recordId === currentRecord.id
+                        ? answerDraftRef.current.basic
+                        : currentRecord.user_answers_basic
+                    }
+                    initialAdvanced={
+                      answerDraftRef.current?.recordId === currentRecord.id
+                        ? answerDraftRef.current.advanced
+                        : currentRecord.user_answers_advanced
+                    }
                   />
                 </div>
               </div>

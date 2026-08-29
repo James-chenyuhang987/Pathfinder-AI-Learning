@@ -44,6 +44,17 @@ Pathfinder 严格遵循 AI Agent 的工业级架构设计：
 ## 🚀 实践目标
 本项目后续将通过**系统设计、原型开发与用户实证测试**三位一体的流程进行验证，旨在探索 AI 在教育公平化与个性化领域的极致可能性。
 
+## 🌐 GitHub Pages 部署
+
+网页应用位于 `pathfinder-代码/`，部署工作流位于
+`.github/workflows/deploy-pages.yml`。首次部署需要在仓库 Actions Variables
+中配置 `VITE_SUPABASE_URL` 和 `VITE_SUPABASE_ANON_KEY`，并将 Pages 的构建
+来源设为 **GitHub Actions**。之后推送到 `main` 会自动重新部署。
+
+认证、数据库、实时对话与 AI 调用由 Supabase 提供。数据库迁移和 Edge Function
+位于 `supabase/`；AI 密钥只保存在 Edge Function secrets 中，不会进入网页 bundle。
+完整配置步骤见 `pathfinder-代码/README.md`。
+
 <img width="1418" height="810" alt="截屏2026-05-11 17 47 29" src="https://github.com/user-attachments/assets/f940c7b5-4405-42ae-92a7-5e8537b2b322" />
 <img width="1424" height="792" alt="截屏2026-05-11 17 46 59" src="https://github.com/user-attachments/assets/48477e62-6048-44bd-9c1f-3c13fded56a0" />
 

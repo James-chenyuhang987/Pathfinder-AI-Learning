@@ -1,36 +1,48 @@
 import React, { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
-import { BookOpen, Loader2, GraduationCap, Users, Copy, CheckCircle, Hash } from "lucide-react";
+import { BookOpen, Loader2, GraduationCap, Users, Copy, CheckCircle, Hash, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useAuth } from "@/lib/AuthContext";
 
 function generateClassCode() {
-  return Math.random().toString(36).substring(2, 8).toUpperCase();
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(6);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
 }
 
 export default function AuthGuard({ children }) {
   const [status, setStatus] = useState("checking"); // checking | authed | guest | role | teacher_setup | student_code
-  const [user, setUser] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [classCode, setClassCode] = useState("");
   const [className, setClassName] = useState("");
   const [codeInput, setCodeInput] = useState("");
   const [codeError, setCodeError] = useState("");
+  const [setupError, setSetupError] = useState("");
   const [copied, setCopied] = useState(false);
-  const [generatedCode] = useState(generateClassCode());
+  const [generatedCode, setGeneratedCode] = useState(generateClassCode());
+  const [email, setEmail] = useState("");
+  const [signInSent, setSignInSent] = useState(false);
+  const [signInError, setSignInError] = useState("");
+  const {
+    user,
+    isAuthenticated,
+    isLoadingAuth,
+    signInWithMagicLink,
+    refreshUser,
+  } = useAuth();
 
   useEffect(() => {
-    base44.auth.isAuthenticated().then(async (auth) => {
-      if (!auth) { setStatus("guest"); return; }
-      const me = await base44.auth.me();
-      setUser(me);
-      if (!me.app_role) {
-        setStatus("role");
-      } else {
-        setStatus("authed");
-      }
-    });
-  }, []);
+    if (isLoadingAuth) {
+      setStatus("checking");
+    } else if (!isAuthenticated || !user) {
+      setStatus("guest");
+    } else if (!user.app_role && user.role !== "admin") {
+      setStatus("role");
+    } else {
+      setStatus("authed");
+    }
+  }, [isAuthenticated, isLoadingAuth, user]);
 
   const handleSelectRole = async (role) => {
     if (role === "teacher") {
@@ -43,48 +55,55 @@ export default function AuthGuard({ children }) {
   const handleTeacherSetup = async () => {
     if (!className.trim()) return;
     setSaving(true);
-    const code = generatedCode;
-    // Create a classroom record
-    await base44.entities.Classroom.create({
-      teacher_email: user.email,
-      teacher_name: user.full_name || user.email,
-      class_code: code,
-      class_name: className.trim(),
-      student_emails: []
-    });
-    await base44.auth.updateMe({ app_role: "teacher", class_code: code });
-    setSaving(false);
-    setStatus("authed");
+    setSetupError("");
+    try {
+      const classroom = await base44.operations.createClassroom(
+        className.trim(),
+        generatedCode,
+      );
+      setGeneratedCode(classroom.class_code);
+      const refreshedUser = await refreshUser();
+      if (!refreshedUser) throw new Error("Account refresh failed after creating the class.");
+      setStatus("authed");
+    } catch (error) {
+      console.error("Failed to create teacher account:", error);
+      setSetupError(error.message || "Could not create the class. Please retry.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleStudentJoin = async (skip = false) => {
     setSaving(true);
     setCodeError("");
 
-    if (!skip && codeInput.trim()) {
-      // Verify the class code exists
-      const code = codeInput.trim().toUpperCase();
-      const classrooms = await base44.entities.Classroom.filter({ class_code: code });
-      if (!classrooms.length) {
-        setCodeError("Class code not found. Check with your teacher or skip to continue.");
-        setSaving(false);
-        return;
-      }
-      // Add student to classroom
-      const classroom = classrooms[0];
-      const existing = Array.isArray(classroom.student_emails) ? classroom.student_emails : [];
-      if (!existing.includes(user.email)) {
-        await base44.entities.Classroom.update(classroom.id, {
-          student_emails: [...existing, user.email]
-        });
-      }
-      await base44.auth.updateMe({ app_role: "student", joined_class_code: code });
-    } else {
-      await base44.auth.updateMe({ app_role: "student" });
+    try {
+      const code = !skip && codeInput.trim() ? codeInput.trim().toUpperCase() : null;
+      await base44.operations.joinClassroom(code);
+      const refreshedUser = await refreshUser();
+      if (!refreshedUser) throw new Error("Account refresh failed after joining the class.");
+      setStatus("authed");
+    } catch (error) {
+      console.error("Failed to finish student setup:", error);
+      setCodeError(error.message || "Could not finish setup. Please retry.");
+    } finally {
+      setSaving(false);
     }
+  };
 
-    setSaving(false);
-    setStatus("authed");
+  const handleSignIn = async () => {
+    if (!email.trim() || saving) return;
+    setSaving(true);
+    setSignInError("");
+    try {
+      await signInWithMagicLink(email.trim());
+      setSignInSent(true);
+    } catch (error) {
+      console.error("Failed to send sign-in link:", error);
+      setSignInError(error.message || "Could not send the sign-in link. Please retry.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const copyCode = () => {
@@ -121,10 +140,40 @@ export default function AuthGuard({ children }) {
               <p className="text-slate-500"><strong className="text-slate-700">Teacher</strong> — create a class, share a code, monitor your students</p>
             </div>
           </div>
-          <Button onClick={() => base44.auth.redirectToLogin(window.location.href)}
-            className="w-full bg-slate-800 hover:bg-slate-700 text-white h-11 font-semibold">
-            Sign In to Continue
-          </Button>
+          {signInSent ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
+              Check your email for a secure sign-in link.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="relative">
+                <Mail className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
+                <Input
+                  type="email"
+                  value={email}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setSignInError("");
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void handleSignIn();
+                  }}
+                  placeholder="you@example.com"
+                  className="h-11 pl-10"
+                />
+              </div>
+              {signInError && <p className="text-left text-xs text-red-500">{signInError}</p>}
+              <Button
+                onClick={handleSignIn}
+                disabled={!email.trim() || saving}
+                className="w-full bg-slate-800 hover:bg-slate-700 text-white h-11 font-semibold"
+              >
+                {saving
+                  ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Sending link…</>
+                  : "Email Me a Sign-In Link"}
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -211,6 +260,7 @@ export default function AuthGuard({ children }) {
               </div>
               <p className="text-xs text-slate-400 mt-1.5">Share this code with your students so they can join your class</p>
             </div>
+            {setupError && <p className="text-xs text-red-500">{setupError}</p>}
 
             <Button
               onClick={handleTeacherSetup}

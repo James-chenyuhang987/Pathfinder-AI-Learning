@@ -1,11 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
-import { createPageUrl } from "@/utils";
-import { Users, BookOpen, Trophy, BarChart3, ChevronDown, ChevronUp, Copy, CheckCircle, Hash, ShieldCheck, Link } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Users, BookOpen, Trophy, BarChart3, ChevronDown, ChevronUp, Copy, CheckCircle, Hash, ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { useAuth } from "@/lib/AuthContext";
 
 function AccuracyPill({ value, label }) {
   if (value == null) return null;
@@ -126,34 +125,59 @@ function ClassCodeBanner({ classroom }) {
 export default function TeacherDashboard() {
   const [activeTab, setActiveTab] = useState("students");
   const [filterPlan, setFilterPlan] = useState("");
-  const [currentUser, setCurrentUser] = useState(null);
-
-  useEffect(() => {
-    base44.auth.me().then(setCurrentUser).catch(() => {});
-  }, []);
+  const { user: currentUser } = useAuth();
+  const isAdmin = currentUser?.role === "admin";
+  const canViewTeacherDashboard = currentUser?.app_role === "teacher" || isAdmin;
 
   // Load teacher's own classroom
-  const { data: classrooms = [] } = useQuery({
+  const { data: classrooms = [], isLoading: classroomLoading } = useQuery({
     queryKey: ['my-classroom', currentUser?.email],
     queryFn: () => base44.entities.Classroom.filter({ teacher_email: currentUser.email }),
-    enabled: !!currentUser?.email,
+    enabled: canViewTeacherDashboard && !!currentUser?.email,
   });
   const classroom = classrooms[0];
 
   // Students in this class
   const enrolledEmails = classroom?.student_emails || [];
 
-  const { data: allPlans, isLoading } = useQuery({
-    queryKey: ['teacher-plans'],
-    queryFn: () => base44.entities.LearningPlan.list('-created_date', 500),
-    initialData: []
+  const { data: allPlans, isLoading: plansLoading } = useQuery({
+    queryKey: ['teacher-plans', classroom?.id, enrolledEmails],
+    queryFn: async () => (
+      await Promise.all(
+        enrolledEmails.map((email) =>
+          base44.entities.LearningPlan.filter({ created_by: email }, "-created_date", 100)),
+      )
+    ).flat(),
+    initialData: [],
+    enabled: canViewTeacherDashboard && enrolledEmails.length > 0,
   });
 
   const { data: allRecords } = useQuery({
-    queryKey: ['teacher-records'],
-    queryFn: () => base44.entities.CheckInRecord.list('-created_date', 1000),
-    initialData: []
+    queryKey: ['teacher-records', classroom?.id, enrolledEmails],
+    queryFn: async () => (
+      await Promise.all(
+        enrolledEmails.map((email) =>
+          base44.entities.CheckInRecord.filter({ created_by: email }, "-created_date", 200)),
+      )
+    ).flat(),
+    initialData: [],
+    enabled: canViewTeacherDashboard && enrolledEmails.length > 0,
   });
+  const isLoading = classroomLoading || plansLoading;
+
+  if (!canViewTeacherDashboard) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-sm text-center bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
+          <ShieldCheck className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+          <h1 className="text-xl font-bold text-slate-800">Teacher access required</h1>
+          <p className="text-sm text-slate-500 mt-2">
+            This page is restricted to teachers and system administrators.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Filter plans/records to only enrolled students
   const myPlans = classroom
@@ -190,7 +214,7 @@ export default function TeacherDashboard() {
 
   const tabs = [
     { id: "students", label: "My Students", icon: Users },
-    { id: "admin", label: "Admin Panel", icon: ShieldCheck },
+    ...(isAdmin ? [{ id: "admin", label: "Admin Panel", icon: ShieldCheck }] : []),
   ];
 
   return (
@@ -277,7 +301,7 @@ export default function TeacherDashboard() {
           </>
         )}
 
-        {activeTab === "admin" && (
+        {activeTab === "admin" && isAdmin && (
           <AdminPanelEmbed />
         )}
       </div>

@@ -5,13 +5,46 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Send, CheckCircle } from "lucide-react";
 
-export default function AnswerSubmission({ onSubmit, loading, scenarioType }) {
+function parseSavedAnswers(value, count) {
+  if (!value) return Array(count).fill("");
+  if (Array.isArray(value)) {
+    return Array.from({ length: count }, (_, index) =>
+      typeof value[index] === "string" ? value[index] : "");
+  }
+  if (typeof value !== "string") return Array(count).fill("");
+
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) {
+      return Array.from({ length: count }, (_, index) =>
+        typeof parsed[index] === "string" ? parsed[index] : "");
+    }
+  } catch {
+    // Legacy records used a numbered plain-text format.
+  }
+
+  const matches = [...value.matchAll(/(?:^|\s)(\d+)\.([\s\S]*?)(?=\s+\d+\.|$)/g)];
+  const answers = Array(count).fill("");
+  matches.forEach(([, number, answer]) => {
+    const index = Number(number) - 1;
+    if (index >= 0 && index < count) answers[index] = answer.trim();
+  });
+  return answers;
+}
+
+export default function AnswerSubmission({
+  onSubmit,
+  loading,
+  scenarioType,
+  initialBasic = "",
+  initialAdvanced = "",
+}) {
   const isConflict = scenarioType === "conflict_avoidance";
-  const basicCount = isConflict ? 10 : 10;
+  const basicCount = 10;
   const advancedCount = isConflict ? 0 : 5;
 
-  const [basicAnswers, setBasicAnswers] = useState(Array(basicCount).fill(""));
-  const [advancedAnswers, setAdvancedAnswers] = useState(Array(advancedCount).fill(""));
+  const [basicAnswers, setBasicAnswers] = useState(() => parseSavedAnswers(initialBasic, basicCount));
+  const [advancedAnswers, setAdvancedAnswers] = useState(() => parseSavedAnswers(initialAdvanced, advancedCount));
 
   const handleBasicChange = (index, value) => {
     const updated = [...basicAnswers];
@@ -35,13 +68,15 @@ export default function AnswerSubmission({ onSubmit, loading, scenarioType }) {
     }
     
     onSubmit({
-      basic: basicStr,
-      advanced: advancedStr,
+      basic: JSON.stringify(basicAnswers),
+      advanced: JSON.stringify(advancedAnswers),
       formatted
     });
   };
 
-  const allBasicFilled = basicAnswers.some(a => a.trim() !== "");
+  const allAnswersFilled =
+    basicAnswers.every((answer) => answer.trim() !== "") &&
+    advancedAnswers.every((answer) => answer.trim() !== "");
 
   return (
     <div className="space-y-6">
@@ -97,7 +132,7 @@ export default function AnswerSubmission({ onSubmit, loading, scenarioType }) {
 
       <Button
         onClick={handleSubmit}
-        disabled={!allBasicFilled || loading}
+        disabled={!allAnswersFilled || loading}
         className="w-full bg-slate-800 hover:bg-slate-700 text-white gap-2 h-12"
       >
         <Send className="w-4 h-4" />

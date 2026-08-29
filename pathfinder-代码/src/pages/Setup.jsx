@@ -1,11 +1,27 @@
 import React, { useState } from "react";
 import { base44 } from "@/api/base44Client";
-import { createPageUrl } from "@/utils";
+import { navigateToPage } from "@/utils";
 import SetupForm from "../components/learning/SetupForm";
 import ContentDisplay from "../components/learning/ContentDisplay";
 import GeneratingProgress from "../components/learning/GeneratingProgress";
-import { buildLogicPlannerPrompt, buildContentGeneratorPrompt } from "../components/learning/PromptEngine";
-import { BookOpen } from "lucide-react";
+import {
+  buildLogicPlannerPrompt,
+  buildPlanAuditorPrompt,
+  buildContentGeneratorPrompt,
+  buildContentVerifierPrompt,
+} from "../components/learning/PromptEngine";
+import {
+  CONTENT_VERIFICATION_JSON_SCHEMA,
+  PLAN_AUDIT_JSON_SCHEMA,
+  parseContentVerificationResponse,
+  parsePlanAuditResponse,
+} from "@/lib/llm-responses";
+import {
+  activateProvisionedPlan,
+  ACTIVE_PLANS_QUERY_KEY,
+} from "@/lib/learning-plans";
+import { useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, BookOpen, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export default function Setup() {
@@ -14,57 +30,85 @@ export default function Setup() {
   const [generatedPlan, setGeneratedPlan] = useState("");
   const [planData, setPlanData] = useState(null);
   const [genStatus, setGenStatus] = useState("");
+  const [error, setError] = useState("");
+  const queryClient = useQueryClient();
 
   const handleSubmit = async (formData) => {
+    if (loading) return;
     setLoading(true);
     setStage("generating");
     setPlanData(formData);
+    setError("");
+    let provisionedPlan = null;
 
-    setGenStatus("🧠 Building schedule & Day 1 content in parallel...");
-
-    // Run both LLM calls in parallel — content generator uses plan params directly
-    const day1Bootstrap = `Day 1: Introduce the foundational knowledge points for ${formData.program_name}. Cover minimum goal basics first, then sprint goal advanced points.`;
-    const [logicResult, summaryResult] = await Promise.all([
-      base44.integrations.Core.InvokeLLM({
+    try {
+      setGenStatus("🧠 Building your learning roadmap...");
+      const logicResult = await base44.integrations.Core.InvokeLLM({
         prompt: buildLogicPlannerPrompt(formData),
-      }),
-      base44.integrations.Core.InvokeLLM({
-        prompt: buildContentGeneratorPrompt(formData, day1Bootstrap, 1, []),
-      }),
-    ]);
+      });
 
-    setGeneratedPlan(summaryResult);
+      setGenStatus("🔎 Auditing schedule constraints...");
+      const auditResult = parsePlanAuditResponse(
+        await base44.integrations.Core.InvokeLLM({
+          prompt: buildPlanAuditorPrompt(formData, logicResult),
+          response_json_schema: PLAN_AUDIT_JSON_SCHEMA,
+        }),
+      );
+      if (!auditResult.audit_passed) {
+        throw new Error(`The plan audit could not resolve all constraints: ${auditResult.issues.join("; ")}`);
+      }
 
-    // Save plan + Day 1 record in parallel
-    const plan = await base44.entities.LearningPlan.create({
-      ...formData,
-      full_plan_content: logicResult,
-      current_day: 1,
-      current_phase: "intensive",
-      status: "active"
-    });
+      setGenStatus("📚 Generating Day 1 learning content...");
+      const day1Context = [
+        ...auditResult.day_1_themes,
+        ...auditResult.risk_flags.map((flag) => `Risk flag: ${flag}`),
+      ].join("\n");
+      const contentResult = await base44.integrations.Core.InvokeLLM({
+        prompt: buildContentGeneratorPrompt(formData, day1Context, 1, []),
+      });
 
-    await base44.entities.CheckInRecord.create({
-      plan_id: plan.id,
-      day_number: 1,
-      date: formData.start_date || new Date().toISOString().split('T')[0],
-      scenario_type: "daily_checkin",
-      content: summaryResult,
-      status: "pending_answers"
-    });
+      setGenStatus("✅ Verifying lesson and question alignment...");
+      const verified = parseContentVerificationResponse(
+        await base44.integrations.Core.InvokeLLM({
+          prompt: buildContentVerifierPrompt(formData, contentResult),
+          response_json_schema: CONTENT_VERIFICATION_JSON_SCHEMA,
+        }),
+      );
 
-    setStage("preview");
-    setLoading(false);
+      provisionedPlan = await base44.entities.LearningPlan.create({
+        ...formData,
+        full_plan_content: auditResult.corrected_plan,
+        current_day: 1,
+        current_phase: "intensive",
+        status: "provisioning",
+      });
+
+      await base44.entities.CheckInRecord.create({
+        plan_id: provisionedPlan.id,
+        day_number: 1,
+        date: formData.start_date || new Date().toISOString().split("T")[0],
+        scenario_type: "daily_checkin",
+        content: verified.verified_content,
+        status: "pending_answers",
+      });
+
+      await activateProvisionedPlan(provisionedPlan.id);
+      await queryClient.invalidateQueries({ queryKey: ACTIVE_PLANS_QUERY_KEY });
+      setGeneratedPlan(verified.verified_content);
+      setStage("preview");
+    } catch (generationError) {
+      console.error("Failed to create learning plan:", generationError);
+      if (provisionedPlan?.id) {
+        await base44.entities.LearningPlan
+          .update(provisionedPlan.id, { status: "generation_failed" })
+          .catch((statusError) => console.error("Failed to mark plan as failed:", statusError));
+      }
+      setError("The plan could not be completed safely. Your existing active plan was kept unchanged.");
+      setStage("error");
+    } finally {
+      setLoading(false);
+    }
   };
-
-  function extractDay1FromPlan(planText) {
-    const day1Match = planText.match(/Day 1[\s\S]*?(?=Day 2|Phase 2|$)/i);
-    if (day1Match) return day1Match[0].slice(0, 2000);
-    const lines = planText.split('\n');
-    const day1Idx = lines.findIndex(l => /day\s*1/i.test(l));
-    if (day1Idx >= 0) return lines.slice(day1Idx, day1Idx + 30).join('\n');
-    return lines.slice(0, 40).join('\n');
-  }
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -101,12 +145,29 @@ export default function Setup() {
             </div>
             <div className="flex justify-center gap-4">
               <Button
-                onClick={() => window.location.href = createPageUrl("Dashboard")}
+                onClick={() => navigateToPage("Dashboard")}
                 className="bg-slate-800 hover:bg-slate-700 text-white h-12 px-8"
               >
                 Go to Dashboard →
               </Button>
             </div>
+          </div>
+        )}
+
+        {stage === "error" && (
+          <div className="bg-white border border-red-100 rounded-2xl shadow-sm p-8 text-center">
+            <div className="w-12 h-12 bg-red-50 rounded-xl flex items-center justify-center mx-auto mb-4">
+              <AlertTriangle className="w-6 h-6 text-red-500" />
+            </div>
+            <h2 className="text-xl font-bold text-slate-800">Plan generation stopped safely</h2>
+            <p className="text-sm text-slate-500 mt-2 mb-6">{error}</p>
+            <Button
+              onClick={() => handleSubmit(planData)}
+              disabled={!planData || loading}
+              className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
+            >
+              <RotateCcw className="w-4 h-4" /> Retry
+            </Button>
           </div>
         )}
       </div>

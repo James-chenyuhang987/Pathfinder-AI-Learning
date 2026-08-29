@@ -1,18 +1,22 @@
 import React from "react";
-import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
-import { createPageUrl } from "@/utils";
+import { navigateToPage } from "@/utils";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, BookOpen } from "lucide-react";
 import ContentDisplay from "../components/learning/ContentDisplay";
+import {
+  ACTIVE_PLANS_QUERY_KEY,
+  fetchActivePlans,
+  selectActivePlan,
+} from "@/lib/learning-plans";
 
 export default function PlanView() {
   const { data: plans, isLoading } = useQuery({
-    queryKey: ['plans'],
-    queryFn: () => base44.entities.LearningPlan.list('-created_date', 1),
+    queryKey: ACTIVE_PLANS_QUERY_KEY,
+    queryFn: () => fetchActivePlans(),
     initialData: []
   });
-  const plan = plans[0];
+  const plan = selectActivePlan(plans);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -20,7 +24,7 @@ export default function PlanView() {
         <div className="flex items-center justify-between mb-6">
           <Button
             variant="ghost"
-            onClick={() => window.location.href = createPageUrl("Dashboard")}
+            onClick={() => navigateToPage("Dashboard")}
             className="text-slate-500 gap-2"
           >
             <ArrowLeft className="w-4 h-4" /> Dashboard
@@ -67,7 +71,7 @@ export default function PlanView() {
         ) : (
           <div className="text-center py-16">
             <p className="text-slate-500 mb-4">No plan found</p>
-            <Button onClick={() => window.location.href = createPageUrl("Setup")} className="bg-slate-800 text-white">
+            <Button onClick={() => navigateToPage("Setup")} className="bg-slate-800 text-white">
               Create a Plan
             </Button>
           </div>

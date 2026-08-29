@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { format } from "date-fns";
+import { fetchActivePlan } from "@/lib/learning-plans";
 
 export default function DailyReminder() {
   const [show, setShow] = useState(false);
@@ -17,12 +18,17 @@ export default function DailyReminder() {
 
     const check = async () => {
       try {
-        const plans = await base44.entities.LearningPlan.filter({ status: "active" });
-        if (!plans.length) return;
-        const todayRecords = await base44.entities.CheckInRecord.filter({ date: today });
+        const activePlan = await fetchActivePlan();
+        if (!activePlan) return;
+        const todayRecords = await base44.entities.CheckInRecord.filter({
+          plan_id: activePlan.id,
+          date: today,
+        });
         const completed = todayRecords.filter(r => r.status === "completed");
         if (completed.length === 0) setShow(true);
-      } catch (_) {}
+      } catch (error) {
+        console.error("Failed to load daily reminder:", error);
+      }
     };
     check();
 

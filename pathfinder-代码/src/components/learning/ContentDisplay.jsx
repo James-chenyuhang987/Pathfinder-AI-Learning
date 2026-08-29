@@ -1,7 +1,7 @@
 import React from "react";
 import ReactMarkdown from "react-markdown";
 
-export default function ContentDisplay({ content, title }) {
+export default function ContentDisplay({ content, title = null }) {
   if (!content) return null;
 
   return (

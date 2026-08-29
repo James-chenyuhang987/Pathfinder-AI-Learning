@@ -1,12 +1,17 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
-import { Network, X, Info, BookOpen, AlertTriangle, TrendingUp } from "lucide-react";
+import { Network, X, Info, BookOpen } from "lucide-react";
+import {
+  ACTIVE_PLANS_QUERY_KEY,
+  fetchActivePlans,
+  selectActivePlan,
+} from "@/lib/learning-plans";
 
 function getColor(count) {
-  if (count >= 4) return { fill: "#ef4444", stroke: "#fca5a5", glow: "rgba(239,68,68,0.5)", label: "Weak" };
-  if (count >= 2) return { fill: "#f59e0b", stroke: "#fcd34d", glow: "rgba(245,158,11,0.5)", label: "Learning" };
-  return { fill: "#10b981", stroke: "#34d399", glow: "rgba(16,185,129,0.5)", label: "Strong" };
+  if (count >= 4) return { fill: "#ef4444", stroke: "#fca5a5", label: "Frequent gap" };
+  if (count >= 2) return { fill: "#f59e0b", stroke: "#fcd34d", label: "Needs review" };
+  return { fill: "#3b82f6", stroke: "#60a5fa", label: "Observed once" };
 }
 
 function computePositions(nodes, W, H) {
@@ -41,7 +46,6 @@ export default function KnowledgeGraph() {
   const [selected, setSelected] = useState(null);
   const [dims, setDims] = useState({ w: 800, h: 560 });
   const containerRef = useRef(null);
-  const animRef = useRef(0);
 
   useEffect(() => {
     const update = () => {
@@ -55,9 +59,20 @@ export default function KnowledgeGraph() {
     return () => window.removeEventListener("resize", update);
   }, []);
 
+  const { data: plans = [] } = useQuery({
+    queryKey: ACTIVE_PLANS_QUERY_KEY,
+    queryFn: () => fetchActivePlans(),
+  });
+  const plan = selectActivePlan(plans);
+
   const { data: errors = [], isLoading } = useQuery({
-    queryKey: ["error_book_graph"],
-    queryFn: () => base44.entities.ErrorBookEntry.list("-error_count", 300),
+    queryKey: ["error_book_graph", plan?.id],
+    queryFn: () => base44.entities.ErrorBookEntry.filter(
+      { plan_id: plan.id },
+      "-error_count",
+      300,
+    ),
+    enabled: !!plan?.id,
   });
 
   const nodes = useMemo(() => {
@@ -77,12 +92,16 @@ export default function KnowledgeGraph() {
     const result = [];
     for (let i = 0; i < positioned.length; i++) {
       for (let j = i + 1; j < positioned.length; j++) {
-        const dI = new Set((positioned[i].entries || []).map(e => e.error_date));
-        const shared = (positioned[j].entries || []).some(e => dI.has(e.error_date));
-        if (shared) result.push([i, j, "shared"]);
-        else if (result.filter(e => e[0] === i || e[1] === i).length < 2 && Math.random() > 0.65) {
-          result.push([i, j, "weak"]);
-        }
+        const evidenceKey = (entry) =>
+          entry.error_date || (entry.day_number != null ? `day:${entry.day_number}` : null);
+        const dI = new Set(
+          (positioned[i].entries || []).map(evidenceKey).filter(Boolean),
+        );
+        const shared = (positioned[j].entries || []).some((entry) => {
+          const key = evidenceKey(entry);
+          return key != null && dI.has(key);
+        });
+        if (shared) result.push([i, j]);
       }
     }
     return result;
@@ -90,9 +109,9 @@ export default function KnowledgeGraph() {
 
   const stats = useMemo(() => ({
     total: nodes.length,
-    weak: nodes.filter(n => n.count >= 4).length,
-    learning: nodes.filter(n => n.count >= 2 && n.count < 4).length,
-    strong: nodes.filter(n => n.count < 2).length,
+    frequentGaps: nodes.filter(n => n.count >= 4).length,
+    needsReview: nodes.filter(n => n.count >= 2 && n.count < 4).length,
+    observedOnce: nodes.filter(n => n.count < 2).length,
   }), [nodes]);
 
   return (
@@ -113,15 +132,15 @@ export default function KnowledgeGraph() {
             <div className="hidden sm:flex items-center gap-4 text-xs">
               <div className="flex items-center gap-1.5">
                 <div className="w-3 h-3 rounded-full bg-red-500" />
-                <span className="text-slate-400">Weak ({stats.weak})</span>
+                <span className="text-slate-400">Frequent gaps ({stats.frequentGaps})</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="w-3 h-3 rounded-full bg-amber-500" />
-                <span className="text-slate-400">Learning ({stats.learning})</span>
+                <span className="text-slate-400">Needs review ({stats.needsReview})</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <div className="w-3 h-3 rounded-full bg-emerald-500" />
-                <span className="text-slate-400">Strong ({stats.strong})</span>
+                <div className="w-3 h-3 rounded-full bg-blue-500" />
+                <span className="text-slate-400">Observed once ({stats.observedOnce})</span>
               </div>
             </div>
           </div>
@@ -167,15 +186,14 @@ export default function KnowledgeGraph() {
                 </defs>
 
                 {/* Edges */}
-                {edges.map(([fi, ti, type], i) => {
+                {edges.map(([fi, ti], i) => {
                   const f = positioned[fi], t = positioned[ti];
                   if (!f || !t) return null;
                   return (
                     <line key={i}
                       x1={f.x} y1={f.y} x2={t.x} y2={t.y}
-                      stroke={type === "shared" ? "rgba(139,92,246,0.25)" : "rgba(148,163,184,0.1)"}
-                      strokeWidth={type === "shared" ? 1.5 : 0.8}
-                      strokeDasharray={type === "weak" ? "4 4" : undefined}
+                      stroke="rgba(139,92,246,0.25)"
+                      strokeWidth={1.5}
                     />
                   );
                 })}
@@ -231,14 +249,14 @@ export default function KnowledgeGraph() {
                 <div className="space-y-3 mb-4">
                   <div className="flex items-center justify-between">
                     <span className="text-sm text-slate-400">Error Count</span>
-                    <span className={`font-bold ${getColor(selected.count).label === "Weak" ? "text-red-400" : getColor(selected.count).label === "Learning" ? "text-amber-400" : "text-emerald-400"}`}>
+                    <span className={`font-bold ${selected.count >= 4 ? "text-red-400" : selected.count >= 2 ? "text-amber-400" : "text-blue-400"}`}>
                       {selected.count}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-sm text-slate-400">Mastery Status</span>
-                    <span className={`text-sm font-bold ${getColor(selected.count).label === "Weak" ? "text-red-400" : getColor(selected.count).label === "Learning" ? "text-amber-400" : "text-emerald-400"}`}>
-                      {selected.count >= 4 ? "⚠️ Weak" : selected.count >= 2 ? "📈 Learning" : "✅ Strong"}
+                    <span className="text-sm text-slate-400">Evidence status</span>
+                    <span className={`text-sm font-bold ${selected.count >= 4 ? "text-red-400" : selected.count >= 2 ? "text-amber-400" : "text-blue-400"}`}>
+                      {getColor(selected.count).label}
                     </span>
                   </div>
                 </div>
@@ -260,7 +278,7 @@ export default function KnowledgeGraph() {
                       ? "🔴 This is a high-priority weak point. Focus extra time here."
                       : selected.count >= 2
                       ? "🟡 You're improving! A few more practice rounds will solidify this."
-                      : "🟢 Well done! You've mastered this concept."}
+                      : "🔵 One error is recorded. More evidence is needed before inferring mastery."}
                   </p>
                 </div>
               </div>
@@ -273,19 +291,19 @@ export default function KnowledgeGraph() {
                 <div className="space-y-3 text-xs text-slate-500">
                   <div className="flex items-start gap-2">
                     <div className="w-3 h-3 rounded-full bg-red-500 shrink-0 mt-0.5" />
-                    <p><strong className="text-red-400">Red nodes</strong> = weak points (4+ errors). Prioritize these.</p>
+                    <p><strong className="text-red-400">Red nodes</strong> = frequent gaps (4+ errors). Prioritize these.</p>
                   </div>
                   <div className="flex items-start gap-2">
                     <div className="w-3 h-3 rounded-full bg-amber-500 shrink-0 mt-0.5" />
-                    <p><strong className="text-amber-400">Amber nodes</strong> = still learning (2–3 errors). Practice more.</p>
+                    <p><strong className="text-amber-400">Amber nodes</strong> = needs review (2–3 errors).</p>
                   </div>
                   <div className="flex items-start gap-2">
-                    <div className="w-3 h-3 rounded-full bg-emerald-500 shrink-0 mt-0.5" />
-                    <p><strong className="text-emerald-400">Green nodes</strong> = mastered (0–1 errors). Keep it up!</p>
+                    <div className="w-3 h-3 rounded-full bg-blue-500 shrink-0 mt-0.5" />
+                    <p><strong className="text-blue-400">Blue nodes</strong> = observed once, not proof of mastery.</p>
                   </div>
                   <div className="flex items-start gap-2 mt-3 pt-3 border-t border-slate-700/50">
                     <BookOpen className="w-3 h-3 text-slate-500 shrink-0 mt-0.5" />
-                    <p>Node size reflects error frequency. Click any node to explore details.</p>
+                    <p>Node size reflects error frequency. Edges connect concepts recorded on the same day.</p>
                   </div>
                 </div>
               </div>

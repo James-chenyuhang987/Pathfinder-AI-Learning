@@ -1,0 +1,4 @@
+project_id = "pathfinder-ai-learning"
+
+[functions.ai]
+verify_jwt = true
