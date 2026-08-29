@@ -13,11 +13,13 @@ import {
   fetchActivePlans,
   selectActivePlan,
 } from "@/lib/learning-plans";
+import { useLanguage } from "@/lib/LanguageContext";
 
 export default function ErrorBook() {
   const [filter, setFilter] = React.useState("all");
   const [typeFilter, setTypeFilter] = React.useState("all");
   const queryClient = useQueryClient();
+  const { t } = useLanguage();
 
   const { data: plans } = useQuery({
     queryKey: ACTIVE_PLANS_QUERY_KEY,
@@ -66,12 +68,12 @@ export default function ErrorBook() {
             onClick={() => navigateToPage("Dashboard")}
             className="text-slate-500 gap-2"
           >
-            <ArrowLeft className="w-4 h-4" /> Dashboard
+            <ArrowLeft className="w-4 h-4" /> {t("nav.dashboard")}
           </Button>
           <div className="flex items-center gap-2">
             <BookMarked className="w-5 h-5 text-red-500" />
-            <h1 className="text-xl font-bold text-slate-800">Error Book</h1>
-            <Badge variant="outline">{errors.length} total</Badge>
+            <h1 className="text-xl font-bold text-slate-800">{t("errorBook.title")}</h1>
+            <Badge variant="outline">{t("errorBook.total", { count: errors.length })}</Badge>
           </div>
         </div>
 
@@ -80,7 +82,7 @@ export default function ErrorBook() {
           <Card className="border-0 shadow-sm mb-6">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-slate-500">
-                ⚠️ High-Frequency Error-Prone Knowledge Points
+                ⚠️ {t("errorBook.highFrequency")}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -104,9 +106,9 @@ export default function ErrorBook() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="unreviewed">Unreviewed</SelectItem>
-                <SelectItem value="reviewed">Reviewed</SelectItem>
+                <SelectItem value="all">{t("errorBook.allStatus")}</SelectItem>
+                <SelectItem value="unreviewed">{t("errorBook.unreviewed")}</SelectItem>
+                <SelectItem value="reviewed">{t("errorBook.reviewed")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -115,9 +117,9 @@ export default function ErrorBook() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Types</SelectItem>
-              <SelectItem value="basic">Basic (DR)</SelectItem>
-              <SelectItem value="advanced">Advanced (AS)</SelectItem>
+              <SelectItem value="all">{t("errorBook.allTypes")}</SelectItem>
+              <SelectItem value="basic">{t("errorBook.basic")}</SelectItem>
+              <SelectItem value="advanced">{t("errorBook.advanced")}</SelectItem>
             </SelectContent>
           </Select>
         </div>

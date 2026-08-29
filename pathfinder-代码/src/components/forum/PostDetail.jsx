@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ArrowLeft, Bot, ThumbsUp, Send, Loader2, Zap, MessageCircle } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { formatDistanceToNow } from "date-fns";
+import { useLanguage } from "@/lib/LanguageContext";
 
 function Comment({ comment, user, onUpvote }) {
+  const { formatRelativeTime, t } = useLanguage();
   const hasUpvoted = Array.isArray(comment.upvoted_by) && user?.email && comment.upvoted_by.includes(user.email);
   return (
     <div className={`flex gap-3 ${comment.is_ai
@@ -21,13 +22,13 @@ function Comment({ comment, user, onUpvote }) {
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-1">
           <span className="text-sm font-semibold text-white">
-            {comment.is_ai ? "Socratic AI" : (comment.author_name || "Anonymous")}
+            {comment.is_ai ? t("forum.aiName") : (comment.author_name || t("forum.anonymous"))}
           </span>
           {comment.is_ai && (
-            <span className="text-xs bg-violet-500/20 text-violet-300 px-2 py-0.5 rounded-full">AI Guide</span>
+            <span className="text-xs bg-violet-500/20 text-violet-300 px-2 py-0.5 rounded-full">{t("forum.aiGuide")}</span>
           )}
           <span className="text-xs text-slate-600 ml-auto">
-            {comment.created_date ? formatDistanceToNow(new Date(comment.created_date), { addSuffix: true }) : ""}
+            {formatRelativeTime(comment.created_date)}
           </span>
         </div>
         <div className="text-slate-300 text-sm leading-relaxed prose prose-invert prose-sm max-w-none">
@@ -47,6 +48,7 @@ function Comment({ comment, user, onUpvote }) {
 }
 
 export default function PostDetail({ postId, user, onBack }) {
+  const { t } = useLanguage();
   const [newComment, setNewComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [aiResponding, setAiResponding] = useState(false);
@@ -80,7 +82,7 @@ export default function PostDetail({ postId, user, onBack }) {
       ]);
     } catch (upvoteError) {
       console.error("Failed to upvote forum post:", upvoteError);
-      setActionError("Your upvote could not be saved. Please retry.");
+      setActionError(t("forum.upvoteFailed"));
     }
   };
 
@@ -94,7 +96,7 @@ export default function PostDetail({ postId, user, onBack }) {
       await qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
     } catch (upvoteError) {
       console.error("Failed to upvote forum comment:", upvoteError);
-      setActionError("Your upvote could not be saved. Please retry.");
+      setActionError(t("forum.upvoteFailed"));
     }
   };
 
@@ -119,7 +121,7 @@ export default function PostDetail({ postId, user, onBack }) {
     } catch (submissionError) {
       console.error("Failed to submit forum comment:", submissionError);
       setNewComment(text);
-      setActionError("Your reply was not saved. Please retry.");
+      setActionError(t("forum.replyFailed"));
       return;
     } finally {
       setSubmitting(false);
@@ -133,7 +135,7 @@ export default function PostDetail({ postId, user, onBack }) {
         await qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
       } catch (aiReplyError) {
         console.error("Failed to add AI forum reply:", aiReplyError);
-        setActionError("Your reply was saved, but the AI guide could not join this discussion.");
+        setActionError(t("forum.aiReplyFailed"));
       } finally {
         setAiResponding(false);
       }
@@ -157,7 +159,7 @@ export default function PostDetail({ postId, user, onBack }) {
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white">
       <div className="max-w-3xl mx-auto px-4 py-6">
         <button onClick={onBack} className="flex items-center gap-2 text-slate-400 hover:text-white mb-6 transition-colors">
-          <ArrowLeft className="w-4 h-4" /><span className="text-sm">Back to Forum</span>
+          <ArrowLeft className="w-4 h-4" /><span className="text-sm">{t("forum.back")}</span>
         </button>
 
         {/* Post */}
@@ -185,7 +187,7 @@ export default function PostDetail({ postId, user, onBack }) {
           )}
 
           <div className="flex items-center justify-between pt-4 border-t border-slate-700/50">
-            <span className="text-sm text-slate-400">{post.author_name || "Anonymous"}</span>
+            <span className="text-sm text-slate-400">{post.author_name || t("forum.anonymous")}</span>
             <button
               onClick={handleUpvotePost}
               className={`flex items-center gap-2 px-3 py-1.5 rounded-lg transition-all text-sm ${
@@ -202,7 +204,7 @@ export default function PostDetail({ postId, user, onBack }) {
         {/* Comments */}
         <div className="mb-6">
           <h3 className="text-sm font-semibold text-slate-400 mb-4 flex items-center gap-2">
-            <MessageCircle className="w-4 h-4" />Discussion ({comments.length})
+            <MessageCircle className="w-4 h-4" />{t("forum.discussion", { count: comments.length })}
           </h3>
           <div className="space-y-1">
             {comments.map(c => (
@@ -216,7 +218,7 @@ export default function PostDetail({ postId, user, onBack }) {
               </div>
               <div className="flex items-center gap-2 text-violet-300">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span className="text-sm">Socratic AI is thinking…</span>
+                <span className="text-sm">{t("forum.aiThinking")}</span>
               </div>
             </div>
           )}
@@ -235,7 +237,7 @@ export default function PostDetail({ postId, user, onBack }) {
             onChange={e => setNewComment(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter" && e.ctrlKey) handleSubmit(); }}
             disabled={submitting}
-            placeholder="Share your thoughts, challenge an assumption, or ask a follow-up… (Ctrl+Enter to send)"
+            placeholder={t("forum.replyPlaceholder")}
             rows={3}
             className="bg-slate-700/50 border-slate-600 text-white placeholder-slate-500 focus:border-violet-500 resize-none mb-3"
           />
@@ -243,7 +245,7 @@ export default function PostDetail({ postId, user, onBack }) {
             <Button onClick={handleSubmit} disabled={!newComment.trim() || submitting}
               className="bg-violet-600 hover:bg-violet-700">
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              <span className="ml-2">Reply</span>
+              <span className="ml-2">{t("forum.reply")}</span>
             </Button>
           </div>
         </div>

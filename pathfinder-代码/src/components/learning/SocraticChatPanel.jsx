@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { MessageCircle, X, Maximize2, Send, Loader2, Sparkles, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { navigateToPage } from "@/utils";
+import { useLanguage } from "@/lib/LanguageContext";
 
 function MessageBubble({ message }) {
   const isUser = message.role === "user";
@@ -44,6 +45,7 @@ function MessageBubble({ message }) {
 }
 
 export default function SocraticChatPanel({ activePlan }) {
+  const { language, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -77,7 +79,7 @@ export default function SocraticChatPanel({ activePlan }) {
         });
       } catch (subscriptionError) {
         console.warn("Subscription failed:", subscriptionError);
-        setError("Live chat updates are unavailable. Reset the conversation to reconnect.");
+        setError(t("chat.liveUnavailable"));
       }
     }
   }, [open, conversation]);
@@ -120,7 +122,7 @@ export default function SocraticChatPanel({ activePlan }) {
         });
       } catch (subscriptionError) {
         console.warn("Subscription failed:", subscriptionError);
-        setError("Live chat updates are unavailable. Reset the conversation to reconnect.");
+        setError(t("chat.liveUnavailable"));
       }
 
       // Send context-priming first message
@@ -130,14 +132,16 @@ export default function SocraticChatPanel({ activePlan }) {
 
       await base44.agents.addMessage(conv, {
         role: "user",
-        content: contextMsg,
+        content: language === "zh-CN"
+          ? `${contextMsg} Respond in Simplified Chinese unless the user asks for another language.`
+          : contextMsg,
       });
     } catch (e) {
       if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
       console.warn("Failed to start conversation, resetting:", e);
       setConversation(null);
       setMessages([]);
-      setError("The guide could not start. Reset the conversation to retry.");
+      setError(t("chat.startFailed"));
     } finally {
       initializingRef.current = false;
       if (mountedRef.current) setInitializing(false);
@@ -158,7 +162,7 @@ export default function SocraticChatPanel({ activePlan }) {
       if (!mountedRef.current) return;
       console.warn("Conversation stale, reinitializing:", e);
       setInput(text);
-      setError("Your message was not sent. A new conversation was opened; please send it again.");
+      setError(t("chat.messageFailed"));
       conversationEpochRef.current += 1;
       unsubscribeRef.current?.();
       unsubscribeRef.current = null;
@@ -221,22 +225,22 @@ export default function SocraticChatPanel({ activePlan }) {
                 <Sparkles className="w-3.5 h-3.5 text-white" />
               </div>
               <div>
-                <p className="text-white font-semibold text-sm">Socratic Guide</p>
-                <p className="text-violet-200 text-xs">Co-evolving with you, step by step</p>
+                <p className="text-white font-semibold text-sm">{t("chat.shortGuide")}</p>
+                <p className="text-violet-200 text-xs">{t("chat.subtitle")}</p>
               </div>
             </div>
             <div className="flex items-center gap-1">
               <button
                 onClick={resetChat}
                 className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
-                title="New conversation"
+                title={t("chat.newConversation")}
               >
                 <RotateCcw className="w-3.5 h-3.5 text-white" />
               </button>
               <button
                 onClick={() => navigateToPage("SocraticChat")}
                 className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
-                title="Open full screen"
+                title={t("chat.openFullScreen")}
               >
                 <Maximize2 className="w-3.5 h-3.5 text-white" />
               </button>
@@ -257,12 +261,12 @@ export default function SocraticChatPanel({ activePlan }) {
               </div>
             )}
             {(initializing || messages.length === 0) && !initializing ? (
-              <div className="text-center text-slate-400 text-xs pt-8">Starting conversation...</div>
+              <div className="text-center text-slate-400 text-xs pt-8">{t("chat.starting")}</div>
             ) : initializing ? (
               <div className="flex justify-center pt-8">
                 <div className="flex items-center gap-2 text-violet-500 text-sm">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Preparing your guide...
+                  {t("chat.preparing")}
                 </div>
               </div>
             ) : (
@@ -295,7 +299,7 @@ export default function SocraticChatPanel({ activePlan }) {
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={handleKey}
-                placeholder="Share your thoughts or ask a question..."
+                placeholder={t("chat.placeholder")}
                 rows={1}
                 className="flex-1 resize-none text-sm border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-300 max-h-24 overflow-y-auto"
                 style={{ minHeight: '38px' }}
@@ -309,7 +313,7 @@ export default function SocraticChatPanel({ activePlan }) {
                 <Send className="w-4 h-4" />
               </Button>
             </div>
-            <p className="text-xs text-slate-400 mt-1.5 text-center">Enter to send · Shift+Enter for new line</p>
+            <p className="text-xs text-slate-400 mt-1.5 text-center">{t("chat.sendHint")}</p>
           </div>
         </div>
       )}

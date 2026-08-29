@@ -7,11 +7,12 @@ import {
   fetchActivePlans,
   selectActivePlan,
 } from "@/lib/learning-plans";
+import { useLanguage } from "@/lib/LanguageContext";
 
-function getColor(count) {
-  if (count >= 4) return { fill: "#ef4444", stroke: "#fca5a5", label: "Frequent gap" };
-  if (count >= 2) return { fill: "#f59e0b", stroke: "#fcd34d", label: "Needs review" };
-  return { fill: "#3b82f6", stroke: "#60a5fa", label: "Observed once" };
+function getColor(count, t) {
+  if (count >= 4) return { fill: "#ef4444", stroke: "#fca5a5", label: t("graph.frequentGap") };
+  if (count >= 2) return { fill: "#f59e0b", stroke: "#fcd34d", label: t("graph.needsReview") };
+  return { fill: "#3b82f6", stroke: "#60a5fa", label: t("graph.observedOnce") };
 }
 
 function computePositions(nodes, W, H) {
@@ -43,6 +44,7 @@ function computePositions(nodes, W, H) {
 }
 
 export default function KnowledgeGraph() {
+  const { t } = useLanguage();
   const [selected, setSelected] = useState(null);
   const [dims, setDims] = useState({ w: 800, h: 560 });
   const containerRef = useRef(null);
@@ -78,13 +80,13 @@ export default function KnowledgeGraph() {
   const nodes = useMemo(() => {
     const map = {};
     errors.forEach(e => {
-      const k = e.core_test_point || "Uncategorized";
+      const k = e.core_test_point || t("graph.uncategorized");
       if (!map[k]) map[k] = { label: k, count: 0, entries: [] };
       map[k].count += (e.error_count || 1);
       map[k].entries.push(e);
     });
     return Object.values(map);
-  }, [errors]);
+  }, [errors, t]);
 
   const positioned = useMemo(() => computePositions(nodes, dims.w, dims.h), [nodes, dims]);
 
@@ -125,22 +127,22 @@ export default function KnowledgeGraph() {
                 <Network className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h1 className="text-xl font-bold">Knowledge Graph</h1>
-                <p className="text-xs text-slate-400">{stats.total} concepts mapped from your learning journey</p>
+                <h1 className="text-xl font-bold">{t("graph.title")}</h1>
+                <p className="text-xs text-slate-400">{t("graph.mapped", { count: stats.total })}</p>
               </div>
             </div>
             <div className="hidden sm:flex items-center gap-4 text-xs">
               <div className="flex items-center gap-1.5">
                 <div className="w-3 h-3 rounded-full bg-red-500" />
-                <span className="text-slate-400">Frequent gaps ({stats.frequentGaps})</span>
+                <span className="text-slate-400">{t("graph.legendFrequent", { count: stats.frequentGaps })}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="w-3 h-3 rounded-full bg-amber-500" />
-                <span className="text-slate-400">Needs review ({stats.needsReview})</span>
+                <span className="text-slate-400">{t("graph.legendReview", { count: stats.needsReview })}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="w-3 h-3 rounded-full bg-blue-500" />
-                <span className="text-slate-400">Observed once ({stats.observedOnce})</span>
+                <span className="text-slate-400">{t("graph.legendObserved", { count: stats.observedOnce })}</span>
               </div>
             </div>
           </div>
@@ -151,15 +153,15 @@ export default function KnowledgeGraph() {
         {isLoading ? (
           <div className="flex flex-col items-center justify-center h-96 gap-3">
             <div className="w-8 h-8 border-2 border-cyan-500 border-t-transparent rounded-full animate-spin" />
-            <p className="text-slate-400 text-sm">Building your knowledge map…</p>
+            <p className="text-slate-400 text-sm">{t("graph.building")}</p>
           </div>
         ) : nodes.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-96 gap-4 text-center">
             <div className="w-16 h-16 bg-slate-800 rounded-2xl flex items-center justify-center">
               <Network className="w-8 h-8 text-slate-600" />
             </div>
-            <p className="text-slate-400 font-medium">No concepts mapped yet</p>
-            <p className="text-slate-600 text-sm">Complete check-ins and the AI will build your personal knowledge graph</p>
+            <p className="text-slate-400 font-medium">{t("graph.empty")}</p>
+            <p className="text-slate-600 text-sm">{t("graph.emptyDescription")}</p>
           </div>
         ) : (
           <div className="flex gap-6 items-start">
@@ -175,7 +177,7 @@ export default function KnowledgeGraph() {
                     <feComposite in="SourceGraphic" in2="blur" operator="over" />
                   </filter>
                   {positioned.map((n, i) => {
-                    const c = getColor(n.count);
+                    const c = getColor(n.count, t);
                     return (
                       <radialGradient key={i} id={`ng${i}`} cx="50%" cy="50%" r="50%">
                         <stop offset="0%" stopColor={c.fill} stopOpacity="0.35" />
@@ -200,7 +202,7 @@ export default function KnowledgeGraph() {
 
                 {/* Nodes */}
                 {positioned.map((n, i) => {
-                  const c = getColor(n.count);
+                  const c = getColor(n.count, t);
                   const isSelected = selected?.label === n.label;
                   const isDimmed = selected && !isSelected;
                   return (
@@ -248,21 +250,21 @@ export default function KnowledgeGraph() {
 
                 <div className="space-y-3 mb-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-sm text-slate-400">Error Count</span>
+                    <span className="text-sm text-slate-400">{t("graph.errorCount")}</span>
                     <span className={`font-bold ${selected.count >= 4 ? "text-red-400" : selected.count >= 2 ? "text-amber-400" : "text-blue-400"}`}>
                       {selected.count}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-sm text-slate-400">Evidence status</span>
+                    <span className="text-sm text-slate-400">{t("graph.evidenceStatus")}</span>
                     <span className={`text-sm font-bold ${selected.count >= 4 ? "text-red-400" : selected.count >= 2 ? "text-amber-400" : "text-blue-400"}`}>
-                      {getColor(selected.count).label}
+                      {getColor(selected.count, t).label}
                     </span>
                   </div>
                 </div>
 
                 <div className="pt-3 border-t border-slate-700/50">
-                  <p className="text-xs font-semibold text-slate-400 mb-2">Recent errors in this topic:</p>
+                  <p className="text-xs font-semibold text-slate-400 mb-2">{t("graph.recentErrors")}</p>
                   <div className="space-y-1.5">
                     {(selected.entries || []).slice(0, 3).map((e, i) => (
                       <div key={i} className="text-xs text-slate-500 bg-slate-700/40 rounded-lg p-2 leading-relaxed">
@@ -275,10 +277,10 @@ export default function KnowledgeGraph() {
                 <div className="mt-4 pt-3 border-t border-slate-700/50">
                   <p className="text-xs text-slate-500">
                     {selected.count >= 4
-                      ? "🔴 This is a high-priority weak point. Focus extra time here."
+                      ? t("graph.highPriority")
                       : selected.count >= 2
-                      ? "🟡 You're improving! A few more practice rounds will solidify this."
-                      : "🔵 One error is recorded. More evidence is needed before inferring mastery."}
+                      ? t("graph.improving")
+                      : t("graph.moreEvidence")}
                   </p>
                 </div>
               </div>
@@ -286,24 +288,24 @@ export default function KnowledgeGraph() {
               <div className="w-72 bg-slate-800/40 border border-slate-700/30 rounded-2xl p-5 self-start sticky top-24 shrink-0 hidden lg:block">
                 <div className="flex items-center gap-2 mb-4">
                   <Info className="w-4 h-4 text-slate-400" />
-                  <p className="text-sm font-semibold text-slate-400">How to read this</p>
+                  <p className="text-sm font-semibold text-slate-400">{t("graph.howToRead")}</p>
                 </div>
                 <div className="space-y-3 text-xs text-slate-500">
                   <div className="flex items-start gap-2">
                     <div className="w-3 h-3 rounded-full bg-red-500 shrink-0 mt-0.5" />
-                    <p><strong className="text-red-400">Red nodes</strong> = frequent gaps (4+ errors). Prioritize these.</p>
+                    <p>{t("graph.redMeaning")}</p>
                   </div>
                   <div className="flex items-start gap-2">
                     <div className="w-3 h-3 rounded-full bg-amber-500 shrink-0 mt-0.5" />
-                    <p><strong className="text-amber-400">Amber nodes</strong> = needs review (2–3 errors).</p>
+                    <p>{t("graph.amberMeaning")}</p>
                   </div>
                   <div className="flex items-start gap-2">
                     <div className="w-3 h-3 rounded-full bg-blue-500 shrink-0 mt-0.5" />
-                    <p><strong className="text-blue-400">Blue nodes</strong> = observed once, not proof of mastery.</p>
+                    <p>{t("graph.blueMeaning")}</p>
                   </div>
                   <div className="flex items-start gap-2 mt-3 pt-3 border-t border-slate-700/50">
                     <BookOpen className="w-3 h-3 text-slate-500 shrink-0 mt-0.5" />
-                    <p>Node size reflects error frequency. Edges connect concepts recorded on the same day.</p>
+                    <p>{t("graph.structureMeaning")}</p>
                   </div>
                 </div>
               </div>

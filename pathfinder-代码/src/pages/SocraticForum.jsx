@@ -5,8 +5,10 @@ import ForumFeed from "../components/forum/ForumFeed";
 import SubmitPost from "../components/forum/SubmitPost";
 import PostDetail from "../components/forum/PostDetail";
 import { MessageSquare, Users, Plus, Flame, Trophy, Zap } from "lucide-react";
+import { useLanguage } from "@/lib/LanguageContext";
 
 export default function SocraticForum() {
+  const { t } = useLanguage();
   const [tab, setTab] = useState("feed");
   const [selectedPostId, setSelectedPostId] = useState(null);
   const [user, setUser] = useState(null);
@@ -31,9 +33,9 @@ export default function SocraticForum() {
   }
 
   const tabs = [
-    { id: "feed", label: "Community Feed", icon: Users, count: approvedPosts.length },
-    { id: "submit", label: "Ask the Forum", icon: Plus, count: null },
-    { id: "mine", label: "My Posts", icon: MessageSquare, count: myPosts.length },
+    { id: "feed", label: t("forum.communityFeed"), icon: Users, count: approvedPosts.length },
+    { id: "submit", label: t("forum.askForum"), icon: Plus, count: null },
+    { id: "mine", label: t("forum.myPosts"), icon: MessageSquare, count: myPosts.length },
   ];
 
   // Leaderboard: top posts by upvotes
@@ -50,14 +52,14 @@ export default function SocraticForum() {
                 <MessageSquare className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h1 className="text-xl font-bold">Socratic Forum</h1>
-                <p className="text-xs text-slate-400">AI-examined questions · Real community discussions</p>
+                <h1 className="text-xl font-bold">{t("forum.title")}</h1>
+                <p className="text-xs text-slate-400">{t("forum.subtitle")}</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-1.5 bg-amber-500/10 border border-amber-500/20 rounded-full px-3 py-1.5">
                 <Flame className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-xs font-bold text-amber-400">{approvedPosts.length} live</span>
+                <span className="text-xs font-bold text-amber-400">{t("forum.live", { count: approvedPosts.length })}</span>
               </div>
             </div>
           </div>
@@ -105,7 +107,7 @@ export default function SocraticForum() {
             <div className="w-64 shrink-0 hidden lg:block">
               <div className="bg-slate-800/60 border border-slate-700/50 rounded-2xl p-4 sticky top-24">
                 <h3 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-amber-400" />Top Questions
+                  <Trophy className="w-4 h-4 text-amber-400" />{t("forum.topQuestions")}
                 </h3>
                 <div className="space-y-3">
                   {topPosts.map((post, i) => (
@@ -122,7 +124,7 @@ export default function SocraticForum() {
                           </p>
                           <div className="flex items-center gap-1.5 mt-1.5">
                             <Zap className="w-3 h-3 text-amber-400" />
-                            <span className="text-xs text-amber-400">{post.upvotes || 0} votes</span>
+                            <span className="text-xs text-amber-400">{t("forum.votes", { count: post.upvotes || 0 })}</span>
                           </div>
                         </div>
                       </div>

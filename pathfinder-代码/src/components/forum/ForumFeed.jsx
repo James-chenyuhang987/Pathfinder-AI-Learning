@@ -1,14 +1,15 @@
 import React from "react";
 import { Bot, ThumbsUp, MessageCircle, Zap, CheckCircle, XCircle, Clock } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+import { useLanguage } from "@/lib/LanguageContext";
 
 const statusConfig = {
-  approved: { icon: CheckCircle, color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20", label: "Approved" },
-  rejected: { icon: XCircle, color: "text-red-400", bg: "bg-red-500/10 border-red-500/20", label: "Rejected" },
-  pending: { icon: Clock, color: "text-amber-400", bg: "bg-amber-500/10 border-amber-500/20", label: "Reviewing…" },
+  approved: { icon: CheckCircle, color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20", labelKey: "forum.approved" },
+  rejected: { icon: XCircle, color: "text-red-400", bg: "bg-red-500/10 border-red-500/20", labelKey: "forum.rejected" },
+  pending: { icon: Clock, color: "text-amber-400", bg: "bg-amber-500/10 border-amber-500/20", labelKey: "forum.reviewing" },
 };
 
 function PostCard({ post, user, onSelect, showStatus }) {
+  const { formatRelativeTime, t } = useLanguage();
   const s = statusConfig[post.status] || statusConfig.pending;
   const StatusIcon = s.icon;
   const tags = Array.isArray(post.tags) ? post.tags : [];
@@ -32,7 +33,7 @@ function PostCard({ post, user, onSelect, showStatus }) {
           {showStatus && (
             <div className={`flex items-center gap-1 border rounded-full px-2 py-0.5 ${s.bg}`}>
               <StatusIcon className={`w-3 h-3 ${s.color}`} />
-              <span className={`text-xs font-medium ${s.color}`}>{s.label}</span>
+              <span className={`text-xs font-medium ${s.color}`}>{t(s.labelKey)}</span>
             </div>
           )}
         </div>
@@ -54,9 +55,9 @@ function PostCard({ post, user, onSelect, showStatus }) {
             <ThumbsUp className="w-3.5 h-3.5" />{post.upvotes || 0}
           </span>
           <span className="flex items-center gap-1">
-            <MessageCircle className="w-3.5 h-3.5" />discuss
+            <MessageCircle className="w-3.5 h-3.5" />{t("forum.discuss")}
           </span>
-          <span className="text-slate-600">{post.author_name || post.author_email?.split("@")[0] || "Anonymous"}</span>
+          <span className="text-slate-600">{post.author_name || post.author_email?.split("@")[0] || t("forum.anonymous")}</span>
         </div>
         <div className="flex items-center gap-2">
           {(post.xp_reward || 0) > 0 && (
@@ -66,7 +67,7 @@ function PostCard({ post, user, onSelect, showStatus }) {
             </div>
           )}
           <span className="text-xs text-slate-600">
-            {post.created_date ? formatDistanceToNow(new Date(post.created_date), { addSuffix: true }) : ""}
+            {formatRelativeTime(post.created_date)}
           </span>
         </div>
       </div>
@@ -75,6 +76,7 @@ function PostCard({ post, user, onSelect, showStatus }) {
 }
 
 export default function ForumFeed({ posts, isLoading, user, onSelectPost, showStatus = false }) {
+  const { t } = useLanguage();
   if (isLoading) {
     return (
       <div className="space-y-3">
@@ -91,8 +93,8 @@ export default function ForumFeed({ posts, isLoading, user, onSelectPost, showSt
         <div className="w-16 h-16 bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-4">
           <MessageCircle className="w-8 h-8 text-slate-600" />
         </div>
-        <p className="text-slate-400 font-medium">No posts yet</p>
-        <p className="text-slate-600 text-sm mt-1">Be the first to ask a Socratic question!</p>
+        <p className="text-slate-400 font-medium">{t("forum.empty")}</p>
+        <p className="text-slate-600 text-sm mt-1">{t("forum.emptyDescription")}</p>
       </div>
     );
   }

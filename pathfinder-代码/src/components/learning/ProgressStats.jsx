@@ -1,8 +1,10 @@
 import React from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line } from "recharts";
+import { useLanguage } from "@/lib/LanguageContext";
 
 export default function ProgressStats({ records, errors }) {
+  const { t } = useLanguage();
   const completedRecords = (records || []).filter(r => r.status === "completed" && r.basic_accuracy != null);
   
   const accuracyData = completedRecords.map(r => ({
@@ -30,10 +32,10 @@ export default function ProgressStats({ records, errors }) {
       {/* Summary stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
-          { label: "Days Completed", value: completedRecords.length, color: "text-slate-800" },
-          { label: "Avg Basic Accuracy", value: `${avgBasic}%`, color: avgBasic >= 85 ? "text-emerald-600" : "text-amber-600" },
-          { label: "Avg Sprint Accuracy", value: `${avgAdv}%`, color: avgAdv >= 75 ? "text-emerald-600" : "text-amber-600" },
-          { label: "Total Errors", value: (errors || []).length, color: "text-red-500" },
+          { label: t("stats.daysCompleted"), value: completedRecords.length, color: "text-slate-800" },
+          { label: t("stats.avgBasic"), value: `${avgBasic}%`, color: avgBasic >= 85 ? "text-emerald-600" : "text-amber-600" },
+          { label: t("stats.avgSprint"), value: `${avgAdv}%`, color: avgAdv >= 75 ? "text-emerald-600" : "text-amber-600" },
+          { label: t("stats.totalErrors"), value: (errors || []).length, color: "text-red-500" },
         ].map((stat, i) => (
           <Card key={i} className="border-0 shadow-sm">
             <CardContent className="p-4 text-center">
@@ -48,14 +50,14 @@ export default function ProgressStats({ records, errors }) {
       {accuracyData.length > 0 && (
         <Card className="border-0 shadow-sm">
           <CardContent className="p-6">
-            <h3 className="text-sm font-semibold text-slate-600 mb-4">Accuracy Trend</h3>
+            <h3 className="text-sm font-semibold text-slate-600 mb-4">{t("stats.accuracyTrend")}</h3>
             <ResponsiveContainer width="100%" height={200}>
               <LineChart data={accuracyData}>
                 <XAxis dataKey="day" tick={{ fontSize: 12 }} stroke="#94a3b8" />
                 <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} stroke="#94a3b8" />
                 <Tooltip />
-                <Line type="monotone" dataKey="basic" stroke="#10b981" strokeWidth={2} name="Basic %" dot={{ r: 3 }} />
-                <Line type="monotone" dataKey="advanced" stroke="#3b82f6" strokeWidth={2} name="Advanced %" dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="basic" stroke="#10b981" strokeWidth={2} name={t("stats.basic")} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="advanced" stroke="#3b82f6" strokeWidth={2} name={t("stats.advanced")} dot={{ r: 3 }} />
               </LineChart>
             </ResponsiveContainer>
           </CardContent>
@@ -66,13 +68,13 @@ export default function ProgressStats({ records, errors }) {
       {topErrors.length > 0 && (
         <Card className="border-0 shadow-sm">
           <CardContent className="p-6">
-            <h3 className="text-sm font-semibold text-slate-600 mb-4">High-Frequency Error Points</h3>
+            <h3 className="text-sm font-semibold text-slate-600 mb-4">{t("stats.frequentErrors")}</h3>
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={topErrors} layout="vertical">
                 <XAxis type="number" tick={{ fontSize: 12 }} stroke="#94a3b8" />
                 <YAxis type="category" dataKey="point" tick={{ fontSize: 11 }} width={120} stroke="#94a3b8" />
                 <Tooltip />
-                <Bar dataKey="count" fill="#ef4444" radius={[0, 4, 4, 0]} name="Error Count" />
+                <Bar dataKey="count" fill="#ef4444" radius={[0, 4, 4, 0]} name={t("stats.errorCount")} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>

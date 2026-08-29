@@ -7,7 +7,10 @@ import PageNotFound from './lib/PageNotFound';
 import TeacherDashboard from './pages/TeacherDashboard';
 import SocraticForum from './pages/SocraticForum';
 import KnowledgeGraph from './pages/KnowledgeGraph';
+import Profile from './pages/Profile';
+import Settings from './pages/Settings';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
+import { LanguageProvider, useLanguage } from '@/lib/LanguageContext';
 
 const { Pages, Layout } = pagesConfig;
 
@@ -22,6 +25,7 @@ const LandingPage = () => {
 
 const AuthenticatedApp = () => {
   const { isLoadingAuth, isLoadingPublicSettings, authError } = useAuth();
+  const { t } = useLanguage();
 
   // Show loading spinner while checking app public settings or auth
   if (isLoadingPublicSettings || isLoadingAuth) {
@@ -36,7 +40,7 @@ const AuthenticatedApp = () => {
     return (
       <div className="fixed inset-0 flex items-center justify-center bg-slate-50 p-6">
         <div className="max-w-lg rounded-2xl border border-red-100 bg-white p-8 text-center shadow-sm">
-          <h1 className="text-xl font-bold text-slate-800">Application configuration required</h1>
+          <h1 className="text-xl font-bold text-slate-800">{t("app.configurationRequired")}</h1>
           <p className="mt-2 text-sm text-slate-500">{authError.message}</p>
         </div>
       </div>
@@ -73,6 +77,16 @@ const AuthenticatedApp = () => {
           <TeacherDashboard />
         </LayoutWrapper>
       } />
+      <Route path="/Profile" element={
+        <LayoutWrapper currentPageName="Profile">
+          <Profile />
+        </LayoutWrapper>
+      } />
+      <Route path="/Settings" element={
+        <LayoutWrapper currentPageName="Settings">
+          <Settings />
+        </LayoutWrapper>
+      } />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
   );
@@ -82,14 +96,16 @@ const AuthenticatedApp = () => {
 function App() {
 
   return (
-    <AuthProvider>
-      <QueryClientProvider client={queryClientInstance}>
-        <Router>
-          <AuthenticatedApp />
-        </Router>
-        <Toaster />
-      </QueryClientProvider>
-    </AuthProvider>
+    <LanguageProvider>
+      <AuthProvider>
+        <QueryClientProvider client={queryClientInstance}>
+          <Router>
+            <AuthenticatedApp />
+          </Router>
+          <Toaster />
+        </QueryClientProvider>
+      </AuthProvider>
+    </LanguageProvider>
   )
 }
 

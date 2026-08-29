@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Send, CheckCircle } from "lucide-react";
+import { useLanguage } from "@/lib/LanguageContext";
 
 function parseSavedAnswers(value, count) {
   if (!value) return Array(count).fill("");
@@ -39,6 +40,7 @@ export default function AnswerSubmission({
   initialBasic = "",
   initialAdvanced = "",
 }) {
+  const { t } = useLanguage();
   const isConflict = scenarioType === "conflict_avoidance";
   const basicCount = 10;
   const advancedCount = isConflict ? 0 : 5;
@@ -84,14 +86,16 @@ export default function AnswerSubmission({
         <CardHeader className="pb-3">
           <CardTitle className="text-lg font-semibold text-slate-700 flex items-center gap-2">
             <CheckCircle className="w-5 h-5 text-emerald-500" />
-            {isConflict ? "Review Questions" : "Basic Minimum Questions (DR)"}
+            {isConflict ? t("answers.reviewQuestions") : t("answers.basicQuestions")}
           </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-5 gap-3">
             {basicAnswers.map((ans, i) => (
               <div key={i}>
-                <Label className="text-xs text-slate-400 mb-1 block">Q{i + 1}</Label>
+                <Label className="text-xs text-slate-400 mb-1 block">
+                  {t("answers.question", { number: i + 1 })}
+                </Label>
                 <Input
                   value={ans}
                   onChange={(e) => handleBasicChange(i, e.target.value)}
@@ -109,14 +113,16 @@ export default function AnswerSubmission({
           <CardHeader className="pb-3">
             <CardTitle className="text-lg font-semibold text-slate-700 flex items-center gap-2">
               <CheckCircle className="w-5 h-5 text-blue-500" />
-              Advanced Sprint Questions (AS)
+              {t("answers.advancedQuestions")}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-5 gap-3">
               {advancedAnswers.map((ans, i) => (
                 <div key={i}>
-                  <Label className="text-xs text-slate-400 mb-1 block">Q{i + 1}</Label>
+                  <Label className="text-xs text-slate-400 mb-1 block">
+                    {t("answers.question", { number: i + 1 })}
+                  </Label>
                   <Input
                     value={ans}
                     onChange={(e) => handleAdvancedChange(i, e.target.value)}
@@ -136,7 +142,7 @@ export default function AnswerSubmission({
         className="w-full bg-slate-800 hover:bg-slate-700 text-white gap-2 h-12"
       >
         <Send className="w-4 h-4" />
-        {loading ? "Grading Answers..." : "Submit Answers for Grading"}
+        {loading ? t("answers.grading") : t("answers.submit")}
       </Button>
     </div>
   );

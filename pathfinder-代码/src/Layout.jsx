@@ -1,29 +1,35 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
-import { BookOpen, LayoutDashboard, Calendar, BookMarked, Map, Menu, X, Sparkles, Users, Network, MessageSquare, ShieldCheck } from "lucide-react";
+import { BookOpen, LayoutDashboard, Calendar, BookMarked, Map, Menu, X, Sparkles, Users, Network, MessageSquare, ShieldCheck, Settings, UserRound } from "lucide-react";
 import AuthGuard from "./components/AuthGuard";
 import { useAuth } from "@/lib/AuthContext";
 import { useLearningPlanGeneration } from "@/hooks/use-learning-plan-generation";
-import { ACTIVE_PLANS_QUERY_KEY } from "@/lib/learning-plans";
+import { ACTIVE_PLANS_QUERY_KEY, activePlanForUserQueryKey } from "@/lib/learning-plans";
 import { useQueryClient } from "@tanstack/react-query";
+import { useLanguage } from "@/lib/LanguageContext";
 
 const STUDENT_NAV = [
-  { name: "Dashboard", icon: LayoutDashboard, page: "Dashboard" },
-  { name: "Daily Check-in", icon: Calendar, page: "DailyCheckIn" },
-  { name: "Socratic Guide", icon: Sparkles, page: "SocraticChat" },
-  { name: "Error Book", icon: BookMarked, page: "ErrorBook" },
-  { name: "Full Plan", icon: Map, page: "PlanView" },
-  { name: "Knowledge Graph", icon: Network, page: "KnowledgeGraph" },
-  { name: "Forum", icon: MessageSquare, page: "SocraticForum" },
+  { labelKey: "nav.dashboard", icon: LayoutDashboard, page: "Dashboard" },
+  { labelKey: "nav.checkIn", icon: Calendar, page: "DailyCheckIn" },
+  { labelKey: "nav.socraticGuide", icon: Sparkles, page: "SocraticChat" },
+  { labelKey: "nav.errors", icon: BookMarked, page: "ErrorBook" },
+  { labelKey: "nav.plan", icon: Map, page: "PlanView" },
+  { labelKey: "nav.graph", icon: Network, page: "KnowledgeGraph" },
+  { labelKey: "nav.forum", icon: MessageSquare, page: "SocraticForum" },
 ];
 
 const TEACHER_NAV = [
-  { name: "Student Progress", icon: Users, page: "TeacherDashboard" },
+  { labelKey: "nav.studentProgress", icon: Users, page: "TeacherDashboard" },
 ];
 
 const ADMIN_NAV = [
-  { name: "Admin", icon: ShieldCheck, page: "AdminPanel" },
+  { labelKey: "nav.admin", icon: ShieldCheck, page: "AdminPanel" },
+];
+
+const ACCOUNT_NAV = [
+  { labelKey: "nav.profile", icon: UserRound, page: "Profile" },
+  { labelKey: "nav.settings", icon: Settings, page: "Settings" },
 ];
 
 function LayoutInner({ children, currentPageName }) {
@@ -31,12 +37,17 @@ function LayoutInner({ children, currentPageName }) {
   const { user } = useAuth();
   const generation = useLearningPlanGeneration(user?.id);
   const queryClient = useQueryClient();
+  const { t } = useLanguage();
 
   React.useEffect(() => {
     if (generation.status === "completed" && generation.activatedPlan) {
       queryClient.setQueryData(ACTIVE_PLANS_QUERY_KEY, [generation.activatedPlan]);
+      queryClient.setQueryData(
+        activePlanForUserQueryKey(user?.id),
+        generation.activatedPlan,
+      );
     }
-  }, [generation.activatedPlan, generation.status, queryClient]);
+  }, [generation.activatedPlan, generation.status, queryClient, user?.id]);
 
   const appRole = user?.app_role || "student";
   const sysRole = user?.role;
@@ -63,7 +74,7 @@ function LayoutInner({ children, currentPageName }) {
           {user && (
             <div className="mt-3 flex items-center gap-1.5">
               <div className={`px-2 py-0.5 rounded-full text-xs font-semibold ${appRole === 'teacher' ? 'bg-blue-100 text-blue-700' : 'bg-violet-100 text-violet-700'}`}>
-                {appRole === "teacher" ? "👨‍🏫 Teacher" : "🎓 Student"}
+                {appRole === "teacher" ? `👨‍🏫 ${t("nav.teacher")}` : `🎓 ${t("nav.student")}`}
               </div>
             </div>
           )}
@@ -80,7 +91,24 @@ function LayoutInner({ children, currentPageName }) {
                 }`}
               >
                 <item.icon className="w-4 h-4" />
-                {item.name}
+                {t(item.labelKey)}
+              </Link>
+            );
+          })}
+        </nav>
+        <nav className="border-t border-slate-100 p-4 pt-3 space-y-1">
+          {ACCOUNT_NAV.map((item) => {
+            const isActive = currentPageName === item.page;
+            return (
+              <Link
+                key={item.page}
+                to={createPageUrl(item.page)}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  isActive ? "bg-slate-800 text-white" : "text-slate-500 hover:text-slate-800 hover:bg-slate-50"
+                }`}
+              >
+                <item.icon className="w-4 h-4" />
+                {t(item.labelKey)}
               </Link>
             );
           })}
@@ -88,7 +116,7 @@ function LayoutInner({ children, currentPageName }) {
         {appRole === "student" && (
           <div className="p-4 border-t border-slate-100">
             <Link to={createPageUrl("Setup")} className="text-xs text-slate-400 hover:text-slate-600 transition-colors">
-              + New Learning Plan
+              + {t("layout.newPlan")}
             </Link>
           </div>
         )}
@@ -124,7 +152,24 @@ function LayoutInner({ children, currentPageName }) {
                     }`}
                   >
                     <item.icon className="w-4 h-4" />
-                    {item.name}
+                    {t(item.labelKey)}
+                  </Link>
+                );
+              })}
+              <div className="my-3 border-t border-slate-100" />
+              {ACCOUNT_NAV.map((item) => {
+                const isActive = currentPageName === item.page;
+                return (
+                  <Link
+                    key={item.page}
+                    to={createPageUrl(item.page)}
+                    onClick={() => setMobileOpen(false)}
+                    className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                      isActive ? "bg-slate-800 text-white" : "text-slate-500 hover:bg-slate-50"
+                    }`}
+                  >
+                    <item.icon className="w-4 h-4" />
+                    {t(item.labelKey)}
                   </Link>
                 );
               })}
@@ -147,11 +192,11 @@ function LayoutInner({ children, currentPageName }) {
             <span className="flex items-center gap-2 font-medium">
               <Sparkles className="w-4 h-4" />
               {generation.status === "failed"
-                ? "Learning plan generation needs attention"
+                ? t("generation.needsAttention")
                 : generation.persistenceWarning || generation.statusLabel}
             </span>
             <span className="text-xs font-semibold">
-              {generation.status === "failed" ? "Resume" : `${generation.progress}%`}
+              {generation.status === "failed" ? t("generation.resume") : `${generation.progress}%`}
             </span>
           </Link>
         )}
