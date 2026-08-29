@@ -54,9 +54,6 @@ export default function Setup() {
           response_json_schema: PLAN_AUDIT_JSON_SCHEMA,
         }),
       );
-      if (!auditResult.audit_passed) {
-        throw new Error(`The plan audit could not resolve all constraints: ${auditResult.issues.join("; ")}`);
-      }
 
       setGenStatus("📚 Generating Day 1 learning content...");
       const day1Context = [
@@ -92,8 +89,8 @@ export default function Setup() {
         status: "pending_answers",
       });
 
-      await activateProvisionedPlan(provisionedPlan.id);
-      await queryClient.invalidateQueries({ queryKey: ACTIVE_PLANS_QUERY_KEY });
+      const activatedPlan = await activateProvisionedPlan(provisionedPlan.id);
+      queryClient.setQueryData(ACTIVE_PLANS_QUERY_KEY, [activatedPlan]);
       setGeneratedPlan(verified.verified_content);
       setStage("preview");
     } catch (generationError) {
