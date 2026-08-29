@@ -16,10 +16,15 @@ import {
 } from "@/lib/learning-plans";
 import { useAuth } from "@/lib/AuthContext";
 import { useLearningPlanGeneration } from "@/hooks/use-learning-plan-generation";
+import { useLanguage } from "@/lib/LanguageContext";
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const { formatDate, t } = useLanguage();
   const generation = useLearningPlanGeneration(user?.id);
+  const generationLabel = generation.currentStage
+    ? t(`generation.stage.${generation.currentStage}`)
+    : generation.statusLabel;
   const {
     data: plans = [],
     error: plansError,
@@ -68,13 +73,13 @@ export default function Dashboard() {
           <div className="w-16 h-16 bg-red-50 rounded-2xl flex items-center justify-center mx-auto mb-6">
             <AlertTriangle className="w-8 h-8 text-red-500" />
           </div>
-          <h2 className="text-2xl font-bold text-slate-800 mb-2">Learning Plan Unavailable</h2>
-          <p className="text-slate-500 mb-6">Your plan could not be loaded. Retry before creating another one.</p>
+          <h2 className="text-2xl font-bold text-slate-800 mb-2">{t("dashboard.planUnavailable")}</h2>
+          <p className="text-slate-500 mb-6">{t("dashboard.planUnavailableDescription")}</p>
           <Button
             onClick={() => refetchPlans()}
             className="bg-slate-800 hover:bg-slate-700 text-white"
           >
-            Retry
+            {t("dashboard.retry")}
           </Button>
         </div>
       </div>
@@ -98,17 +103,17 @@ export default function Dashboard() {
           </div>
           <h2 className="text-2xl font-bold text-slate-800 mb-2">
             {generationFailed
-              ? "Learning Plan Generation Paused"
+              ? t("dashboard.generationPaused")
               : generationInProgress
-                ? "Your Learning Plan Is Generating"
-                : "No Active Learning Plan"}
+                ? t("dashboard.generationRunning")
+                : t("dashboard.noActivePlan")}
           </h2>
           <p className="text-slate-500 mb-6">
             {generationFailed
-              ? "Your completed steps are saved. Resume from the failed step when ready."
+              ? t("dashboard.savedSteps")
               : generationInProgress
-                ? `${generation.statusLabel} You can continue using the app.`
-                : "Set up your first learning plan to get started"}
+                ? t("dashboard.continueUsing", { status: generationLabel })
+                : t("dashboard.createFirstPlan")}
           </p>
           <Button
             onClick={() => navigateToPage("Setup")}
@@ -117,7 +122,11 @@ export default function Dashboard() {
             {generationInProgress || generationFailed
               ? <Sparkles className="w-4 h-4" />
               : <Plus className="w-4 h-4" />}
-            {generationFailed ? "Resume Generation" : generationInProgress ? "View Progress" : "Create Learning Plan"}
+            {generationFailed
+              ? t("dashboard.resumeGeneration")
+              : generationInProgress
+                ? t("dashboard.viewProgress")
+                : t("dashboard.createPlan")}
           </Button>
         </div>
       </div>
@@ -142,7 +151,10 @@ export default function Dashboard() {
           <div>
             <h1 className="text-2xl font-bold text-slate-800">{activePlan.program_name}</h1>
             <p className="text-sm text-slate-500 mt-1">
-              Day {activePlan.current_day} · {activePlan.total_duration} plan
+              {t("dashboard.planSummary", {
+                day: activePlan.current_day,
+                duration: activePlan.total_duration,
+              })}
             </p>
           </div>
           <div className="flex gap-2">
@@ -151,9 +163,9 @@ export default function Dashboard() {
               activePlan.current_phase === 'conflict_avoidance' ? 'bg-amber-100 text-amber-700' :
               'bg-emerald-100 text-emerald-700'
             }>
-              {activePlan.current_phase === 'intensive' ? '📘 Intensive Phase' :
-               activePlan.current_phase === 'conflict_avoidance' ? '🛡️ Conflict Avoidance' :
-               '🚀 Final Sprint'}
+              {activePlan.current_phase === 'intensive' ? `📘 ${t("dashboard.intensive")}` :
+               activePlan.current_phase === 'conflict_avoidance' ? `🛡️ ${t("dashboard.conflictAvoidance")}` :
+               `🚀 ${t("dashboard.finalSprint")}`}
             </Badge>
           </div>
         </div>
@@ -169,12 +181,12 @@ export default function Dashboard() {
                 <Calendar className="w-6 h-6 text-emerald-600" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-semibold text-slate-700">Daily Check-in</p>
+                <p className="font-semibold text-slate-700">{t("dashboard.dailyCheckIn")}</p>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  {needsAnswers ? "Submit your answers" :
-                   needsGrading ? "View grading results" :
-                   isComplete ? "Generate next day" :
-                   "Start today's learning"}
+                  {needsAnswers ? t("dashboard.submitAnswers") :
+                   needsGrading ? t("dashboard.viewGrading") :
+                   isComplete ? t("dashboard.generateNextDay") :
+                   t("dashboard.startToday")}
                 </p>
               </div>
               <ArrowRight className="w-4 h-4 text-slate-300" />
@@ -190,8 +202,8 @@ export default function Dashboard() {
                 <BookMarked className="w-6 h-6 text-red-500" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-semibold text-slate-700">Error Book</p>
-                <p className="text-xs text-slate-400 mt-0.5">{errors.length} errors recorded</p>
+                <p className="font-semibold text-slate-700">{t("nav.errors")}</p>
+                <p className="text-xs text-slate-400 mt-0.5">{t("dashboard.errorsRecorded", { count: errors.length })}</p>
               </div>
               <ArrowRight className="w-4 h-4 text-slate-300" />
             </CardContent>
@@ -206,8 +218,8 @@ export default function Dashboard() {
                 <Target className="w-6 h-6 text-blue-500" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-semibold text-slate-700">Full Plan</p>
-                <p className="text-xs text-slate-400 mt-0.5">View complete learning roadmap</p>
+                <p className="font-semibold text-slate-700">{t("dashboard.fullPlan")}</p>
+                <p className="text-xs text-slate-400 mt-0.5">{t("dashboard.fullPlanDescription")}</p>
               </div>
               <ArrowRight className="w-4 h-4 text-slate-300" />
             </CardContent>
@@ -225,8 +237,8 @@ export default function Dashboard() {
                 <MessageSquare className="w-6 h-6 text-violet-300" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-semibold text-white">Socratic Forum</p>
-                <p className="text-xs text-slate-400 mt-0.5">AI-examined community questions</p>
+                <p className="font-semibold text-white">{t("dashboard.forumTitle")}</p>
+                <p className="text-xs text-slate-400 mt-0.5">{t("dashboard.forumDescription")}</p>
               </div>
               <ArrowRight className="w-4 h-4 text-slate-500" />
             </CardContent>
@@ -240,8 +252,8 @@ export default function Dashboard() {
                 <Network className="w-6 h-6 text-cyan-300" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-semibold text-white">Knowledge Graph</p>
-                <p className="text-xs text-slate-400 mt-0.5">Visual mastery map of all concepts</p>
+                <p className="font-semibold text-white">{t("dashboard.graphTitle")}</p>
+                <p className="text-xs text-slate-400 mt-0.5">{t("dashboard.graphDescription")}</p>
               </div>
               <ArrowRight className="w-4 h-4 text-slate-500" />
             </CardContent>
@@ -258,14 +270,14 @@ export default function Dashboard() {
               <Sparkles className="w-6 h-6 text-violet-600" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="font-semibold text-slate-700">Socratic Learning Guide</p>
+              <p className="font-semibold text-slate-700">{t("dashboard.guideTitle")}</p>
               <p className="text-xs text-slate-500 mt-0.5">
-                Stuck on a concept? Explore it through Socratic dialogue — both you and the AI grow together, step by step.
+                {t("dashboard.guideDescription")}
               </p>
             </div>
             <div className="flex flex-col items-end gap-1">
               <ArrowRight className="w-4 h-4 text-violet-400" />
-              <span className="text-xs text-violet-500 font-medium">Open Chat</span>
+              <span className="text-xs text-violet-500 font-medium">{t("dashboard.openChat")}</span>
             </div>
           </CardContent>
         </Card>
@@ -275,7 +287,7 @@ export default function Dashboard() {
           <Card className="border-0 shadow-sm">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-slate-500 flex items-center gap-2">
-                <Target className="w-4 h-4" /> Minimum Goal
+                <Target className="w-4 h-4" /> {t("plan.minimumGoal")}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -285,7 +297,7 @@ export default function Dashboard() {
           <Card className="border-0 shadow-sm">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-slate-500 flex items-center gap-2">
-                🚀 Sprint Goal
+                🚀 {t("plan.sprintGoal")}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -297,10 +309,10 @@ export default function Dashboard() {
         {/* Info row */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { icon: Clock, label: "Daily Time", value: `${activePlan.daily_available_minutes} min` },
-            { icon: Calendar, label: "Start Date", value: activePlan.start_date || '-' },
-            { icon: BarChart3, label: "Days Studied", value: records.filter(r => r.status === 'completed').length },
-            { icon: BookMarked, label: "Errors to Review", value: errors.filter(e => !e.review_completed).length },
+            { icon: Clock, label: t("dashboard.dailyTime"), value: t("profile.minutes", { count: activePlan.daily_available_minutes }) },
+            { icon: Calendar, label: t("dashboard.startDate"), value: formatDate(activePlan.start_date) || '-' },
+            { icon: BarChart3, label: t("dashboard.daysStudied"), value: records.filter(r => r.status === 'completed').length },
+            { icon: BookMarked, label: t("dashboard.errorsToReview"), value: errors.filter(e => !e.review_completed).length },
           ].map((item, i) => (
             <Card key={i} className="border-0 shadow-sm">
               <CardContent className="p-4 flex items-center gap-3">
@@ -321,7 +333,7 @@ export default function Dashboard() {
         {records.length > 0 && (
           <Card className="border-0 shadow-sm">
             <CardHeader>
-              <CardTitle className="text-lg">Recent Check-ins</CardTitle>
+              <CardTitle className="text-lg">{t("dashboard.recentCheckIns")}</CardTitle>
             </CardHeader>
             <CardContent>
               <div className="space-y-2">
@@ -335,10 +347,12 @@ export default function Dashboard() {
                     }}
                   >
                     <div className="flex items-center gap-3">
-                      <span className="text-sm font-mono text-slate-400">Day {rec.day_number}</span>
-                      <span className="text-sm text-slate-600">{rec.date}</span>
+                      <span className="text-sm font-mono text-slate-400">{t("common.day", { day: rec.day_number })}</span>
+                      <span className="text-sm text-slate-600">{formatDate(rec.date)}</span>
                       <Badge variant="outline" className="text-xs">
-                        {rec.scenario_type === 'conflict_avoidance' ? '🛡️ Insulation' : '📖 Study'}
+                        {rec.scenario_type === 'conflict_avoidance'
+                          ? `🛡️ ${t("dashboard.insulation")}`
+                          : `📖 ${t("dashboard.study")}`}
                       </Badge>
                     </div>
                     <div className="flex items-center gap-4">
@@ -357,9 +371,9 @@ export default function Dashboard() {
                         rec.status === 'pending_answers' ? 'bg-amber-100 text-amber-700' :
                         'bg-blue-100 text-blue-700'
                       }>
-                        {rec.status === 'completed' ? 'Done' :
-                         rec.status === 'pending_answers' ? 'Awaiting Answers' :
-                         rec.status === 'pending_grading' ? 'Awaiting Grading' : rec.status}
+                        {rec.status === 'completed' ? t("dashboard.done") :
+                         rec.status === 'pending_answers' ? t("dashboard.awaitingAnswers") :
+                         rec.status === 'pending_grading' ? t("dashboard.awaitingGrading") : rec.status}
                       </Badge>
                     </div>
                   </div>

@@ -4,6 +4,7 @@ import { BookOpen, Loader2, GraduationCap, Users, Copy, CheckCircle, Hash, Mail 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/AuthContext";
+import { useLanguage } from "@/lib/LanguageContext";
 
 function generateClassCode() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -13,6 +14,7 @@ function generateClassCode() {
 }
 
 export default function AuthGuard({ children }) {
+  const { t } = useLanguage();
   const [status, setStatus] = useState("checking"); // checking | authed | guest | role | teacher_setup | student_code
   const [saving, setSaving] = useState(false);
   const [className, setClassName] = useState("");
@@ -67,7 +69,7 @@ export default function AuthGuard({ children }) {
       setStatus("authed");
     } catch (error) {
       console.error("Failed to create teacher account:", error);
-      setSetupError(error.message || "Could not create the class. Please retry.");
+      setSetupError(error.message || t("auth.createClassFailed"));
     } finally {
       setSaving(false);
     }
@@ -85,7 +87,7 @@ export default function AuthGuard({ children }) {
       setStatus("authed");
     } catch (error) {
       console.error("Failed to finish student setup:", error);
-      setCodeError(error.message || "Could not finish setup. Please retry.");
+      setCodeError(error.message || t("auth.joinFailed"));
     } finally {
       setSaving(false);
     }
@@ -100,7 +102,7 @@ export default function AuthGuard({ children }) {
       setSignInSent(true);
     } catch (error) {
       console.error("Failed to send sign-in link:", error);
-      setSignInError(error.message || "Could not send the sign-in link. Please retry.");
+      setSignInError(error.message || t("auth.signInFailed"));
     } finally {
       setSaving(false);
     }
@@ -128,21 +130,21 @@ export default function AuthGuard({ children }) {
             <BookOpen className="w-7 h-7 text-white" />
           </div>
           <h1 className="text-2xl font-bold text-slate-800 mb-1">LearnAgent</h1>
-          <p className="text-slate-500 text-sm mb-3">AI-powered Socratic learning platform</p>
+          <p className="text-slate-500 text-sm mb-3">{t("auth.tagline")}</p>
           <div className="flex flex-col gap-2 mb-6 text-left text-xs bg-slate-50 rounded-xl p-4 border border-slate-100">
-            <p className="font-semibold text-slate-600 mb-1">Two ways to use this app:</p>
+            <p className="font-semibold text-slate-600 mb-1">{t("auth.twoWays")}</p>
             <div className="flex items-start gap-2">
               <GraduationCap className="w-4 h-4 text-violet-500 mt-0.5 flex-shrink-0" />
-              <p className="text-slate-500"><strong className="text-slate-700">Student</strong> — daily missions, XP, Socratic AI guide</p>
+              <p className="text-slate-500"><strong className="text-slate-700">{t("auth.student")}</strong> — {t("auth.studentDescription")}</p>
             </div>
             <div className="flex items-start gap-2 mt-1">
               <Users className="w-4 h-4 text-blue-500 mt-0.5 flex-shrink-0" />
-              <p className="text-slate-500"><strong className="text-slate-700">Teacher</strong> — create a class, share a code, monitor your students</p>
+              <p className="text-slate-500"><strong className="text-slate-700">{t("auth.teacher")}</strong> — {t("auth.teacherDescription")}</p>
             </div>
           </div>
           {signInSent ? (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-              Check your email for a secure sign-in link.
+              {t("auth.checkEmail")}
             </div>
           ) : (
             <div className="space-y-3">
@@ -158,7 +160,7 @@ export default function AuthGuard({ children }) {
                   onKeyDown={(event) => {
                     if (event.key === "Enter") void handleSignIn();
                   }}
-                  placeholder="you@example.com"
+                  placeholder={t("auth.emailPlaceholder")}
                   className="h-11 pl-10"
                 />
               </div>
@@ -169,8 +171,8 @@ export default function AuthGuard({ children }) {
                 className="w-full bg-slate-800 hover:bg-slate-700 text-white h-11 font-semibold"
               >
                 {saving
-                  ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Sending link…</>
-                  : "Email Me a Sign-In Link"}
+                  ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("auth.sendingLink")}</>
+                  : t("auth.emailLink")}
               </Button>
             </div>
           )}
@@ -187,8 +189,8 @@ export default function AuthGuard({ children }) {
             <div className="w-12 h-12 bg-gradient-to-br from-amber-400 to-orange-500 rounded-xl flex items-center justify-center mx-auto mb-4 shadow-md">
               <BookOpen className="w-6 h-6 text-white" />
             </div>
-            <h2 className="text-xl font-bold text-slate-800">Welcome, {user?.full_name || user?.email}!</h2>
-            <p className="text-slate-500 text-sm mt-1">How will you use LearnAgent?</p>
+            <h2 className="text-xl font-bold text-slate-800">{t("auth.welcome", { name: user?.full_name || user?.email })}</h2>
+            <p className="text-slate-500 text-sm mt-1">{t("auth.chooseRole")}</p>
           </div>
           <div className="space-y-3">
             <button onClick={() => handleSelectRole("student")} disabled={saving}
@@ -198,8 +200,8 @@ export default function AuthGuard({ children }) {
                   <GraduationCap className="w-5 h-5 text-violet-600" />
                 </div>
                 <div>
-                  <p className="font-bold text-slate-800">I'm a Student</p>
-                  <p className="text-xs text-slate-500 mt-0.5">Daily missions, XP, Socratic AI guide</p>
+                  <p className="font-bold text-slate-800">{t("auth.studentChoice")}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">{t("auth.studentDescription")}</p>
                 </div>
               </div>
             </button>
@@ -210,15 +212,15 @@ export default function AuthGuard({ children }) {
                   <Users className="w-5 h-5 text-blue-600" />
                 </div>
                 <div>
-                  <p className="font-bold text-slate-800">I'm a Teacher</p>
-                  <p className="text-xs text-slate-500 mt-0.5">Create a class & monitor student progress</p>
+                  <p className="font-bold text-slate-800">{t("auth.teacherChoice")}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">{t("auth.teacherDescription")}</p>
                 </div>
               </div>
             </button>
           </div>
           {saving && (
             <div className="mt-4 flex items-center justify-center gap-2 text-slate-400 text-sm">
-              <Loader2 className="w-4 h-4 animate-spin" /> Setting up your account...
+              <Loader2 className="w-4 h-4 animate-spin" /> {t("auth.settingUp")}
             </div>
           )}
         </div>
@@ -234,23 +236,23 @@ export default function AuthGuard({ children }) {
             <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center mx-auto mb-3">
               <Users className="w-6 h-6 text-blue-600" />
             </div>
-            <h2 className="text-xl font-bold text-slate-800">Create Your Class</h2>
-            <p className="text-slate-500 text-sm mt-1">Your students will use the class code to join</p>
+            <h2 className="text-xl font-bold text-slate-800">{t("auth.createClass")}</h2>
+            <p className="text-slate-500 text-sm mt-1">{t("auth.createClassDescription")}</p>
           </div>
 
           <div className="space-y-4">
             <div>
-              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">Class Name</label>
+              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">{t("auth.className")}</label>
               <Input
                 value={className}
                 onChange={e => setClassName(e.target.value)}
-                placeholder="e.g. AP Economics Period 3"
+                placeholder={t("auth.classNamePlaceholder")}
                 className="h-11"
               />
             </div>
 
             <div>
-              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">Your Class Code</label>
+              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">{t("auth.classCode")}</label>
               <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-4">
                 <Hash className="w-5 h-5 text-blue-500 flex-shrink-0" />
                 <span className="font-mono text-2xl font-bold text-slate-800 tracking-widest flex-1">{generatedCode}</span>
@@ -258,7 +260,7 @@ export default function AuthGuard({ children }) {
                   {copied ? <CheckCircle className="w-5 h-5 text-emerald-500" /> : <Copy className="w-5 h-5" />}
                 </button>
               </div>
-              <p className="text-xs text-slate-400 mt-1.5">Share this code with your students so they can join your class</p>
+              <p className="text-xs text-slate-400 mt-1.5">{t("auth.shareCode")}</p>
             </div>
             {setupError && <p className="text-xs text-red-500">{setupError}</p>}
 
@@ -267,7 +269,7 @@ export default function AuthGuard({ children }) {
               disabled={!className.trim() || saving}
               className="w-full bg-blue-600 hover:bg-blue-700 h-11 font-semibold"
             >
-              {saving ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Creating class…</> : "Create Class & Continue"}
+              {saving ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />{t("auth.creatingClass")}</> : t("auth.createClassContinue")}
             </Button>
           </div>
         </div>
@@ -283,22 +285,22 @@ export default function AuthGuard({ children }) {
             <div className="w-12 h-12 bg-violet-100 rounded-xl flex items-center justify-center mx-auto mb-3">
               <GraduationCap className="w-6 h-6 text-violet-600" />
             </div>
-            <h2 className="text-xl font-bold text-slate-800">Join a Class</h2>
-            <p className="text-slate-500 text-sm mt-1">Enter your teacher's class code to connect</p>
+            <h2 className="text-xl font-bold text-slate-800">{t("auth.joinClass")}</h2>
+            <p className="text-slate-500 text-sm mt-1">{t("auth.joinClassDescription")}</p>
           </div>
 
           <div className="space-y-4">
             <div>
-              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">Class Code (optional)</label>
+              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">{t("auth.classCodeOptional")}</label>
               <Input
                 value={codeInput}
                 onChange={e => { setCodeInput(e.target.value.toUpperCase()); setCodeError(""); }}
-                placeholder="e.g. ABC123"
+                placeholder={t("auth.codePlaceholder")}
                 className="h-11 font-mono text-center text-xl tracking-widest uppercase"
                 maxLength={6}
               />
               {codeError && <p className="text-xs text-red-500 mt-1.5">{codeError}</p>}
-              <p className="text-xs text-slate-400 mt-1.5">Don't have one? You can still use the app and join a class later.</p>
+              <p className="text-xs text-slate-400 mt-1.5">{t("auth.codeOptionalHint")}</p>
             </div>
 
             <Button
@@ -306,7 +308,7 @@ export default function AuthGuard({ children }) {
               disabled={saving || !codeInput.trim()}
               className="w-full bg-violet-600 hover:bg-violet-700 h-11 font-semibold"
             >
-              {saving ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Joining…</> : "Join Class & Continue"}
+              {saving ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />{t("auth.joining")}</> : t("auth.joinContinue")}
             </Button>
 
             <button
@@ -314,7 +316,7 @@ export default function AuthGuard({ children }) {
               disabled={saving}
               className="w-full text-sm text-slate-400 hover:text-slate-600 transition-colors py-1"
             >
-              Skip — I'll join a class later
+              {t("auth.skipClass")}
             </button>
           </div>
         </div>

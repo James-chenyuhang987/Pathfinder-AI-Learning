@@ -6,62 +6,63 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BookOpen, Target, Shield, Clock, Calendar, ChevronRight, Zap } from "lucide-react";
 import { isSetupFieldValid } from "@/lib/learning-plan-setup";
+import { useLanguage } from "@/lib/LanguageContext";
 
 const FIELD_CONFIG = [
   {
     key: "program_name",
-    label: "Learning Program",
+    labelKey: "setup.programName",
     icon: BookOpen,
-    placeholder: "e.g. NEC Economics Competition, AP Macroeconomics, IB Mathematics AA HL, A-Level Chemistry AS",
-    description: "Full name including exam system",
+    placeholderKey: "setup.programNamePlaceholder",
+    descriptionKey: "setup.programNameDescription",
     type: "input"
   },
   {
     key: "current_foundation",
-    label: "Current Foundation",
+    labelKey: "setup.foundation",
     icon: Zap,
-    placeholder: "e.g. Completed AP Microeconomics full content, zero foundation, completed IGCSE core content",
-    description: "What you've mastered, completed stages, current level",
+    placeholderKey: "setup.foundationPlaceholder",
+    descriptionKey: "setup.foundationDescription",
     type: "textarea"
   },
   {
     key: "total_duration",
-    label: "Planned Total Duration",
+    labelKey: "setup.duration",
     icon: Calendar,
-    placeholder: "e.g. 2 months (8 weeks), 3 months (12 weeks), 6 weeks",
-    description: "Total preparation period, accurate to weeks/months",
+    placeholderKey: "setup.durationPlaceholder",
+    descriptionKey: "setup.durationDescription",
     type: "input"
   },
   {
     key: "start_date",
-    label: "Start Date",
+    labelKey: "setup.startDate",
     icon: Calendar,
-    placeholder: "",
-    description: "When do you want to start?",
+    placeholderKey: null,
+    descriptionKey: "setup.startDateDescription",
     type: "date"
   },
   {
     key: "minimum_goal",
-    label: "Minimum Goal",
+    labelKey: "setup.minimumGoal",
     icon: Target,
-    placeholder: "e.g. 100% coverage of DR Group test points, ≥85% daily accuracy, AP score of 5",
-    description: "Definite, quantifiable minimum target matching official standards",
+    placeholderKey: "setup.minimumGoalPlaceholder",
+    descriptionKey: "setup.minimumGoalDescription",
     type: "textarea"
   },
   {
     key: "sprint_goal",
-    label: "Sprint Goal",
+    labelKey: "setup.sprintGoal",
     icon: Target,
-    placeholder: "e.g. 80% mastery of AS group advanced points, ≥75% accuracy, AP score of 5 in both subjects",
-    description: "Clear, quantifiable elevated target (must be higher than minimum)",
+    placeholderKey: "setup.sprintGoalPlaceholder",
+    descriptionKey: "setup.sprintGoalDescription",
     type: "textarea"
   },
   {
     key: "daily_available_minutes",
-    label: "Daily Available Duration (minutes)",
+    labelKey: "setup.dailyMinutes",
     icon: Clock,
-    placeholder: "e.g. 60",
-    description: "Fixed daily study time, accurate to minutes",
+    placeholderKey: null,
+    descriptionKey: "setup.dailyMinutesDescription",
     type: "number"
   }
 ];
@@ -88,6 +89,7 @@ export default function SetupForm({
   initialStep = 0,
   onDraftChange,
 }) {
+  const { t } = useLanguage();
   const [step, setStep] = useState(() => (
     Math.max(0, Math.min(FIELD_CONFIG.length, Number(initialStep) || 0))
   ));
@@ -158,7 +160,7 @@ export default function SetupForm({
         <Textarea
           value={form[config.key] || ""}
           onChange={(e) => handleChange(config.key, e.target.value)}
-          placeholder={config.placeholder}
+          placeholder={config.placeholderKey ? t(config.placeholderKey) : ""}
           className="min-h-[100px] text-base border-slate-200 focus:border-slate-400 focus:ring-slate-400"
         />
       );
@@ -181,7 +183,7 @@ export default function SetupForm({
           max={480}
           value={form[config.key] || ""}
           onChange={(e) => handleChange(config.key, Number(e.target.value))}
-          placeholder={config.placeholder}
+          placeholder={config.placeholderKey ? t(config.placeholderKey) : ""}
           className="text-base border-slate-200 focus:border-slate-400 focus:ring-slate-400"
         />
       );
@@ -190,7 +192,7 @@ export default function SetupForm({
       <Input
         value={form[config.key] || ""}
         onChange={(e) => handleChange(config.key, e.target.value)}
-        placeholder={config.placeholder}
+        placeholder={config.placeholderKey ? t(config.placeholderKey) : ""}
         className="text-base border-slate-200 focus:border-slate-400 focus:ring-slate-400"
       />
     );
@@ -201,7 +203,7 @@ export default function SetupForm({
       {/* Progress bar */}
       <div className="mb-8">
         <div className="flex justify-between text-xs text-slate-400 mb-2">
-          <span>Step {step + 1} of {totalSteps}</span>
+          <span>{t("setup.step", { current: step + 1, total: totalSteps })}</span>
           <span>{Math.round(((step + 1) / totalSteps) * 100)}%</span>
         </div>
         <div className="h-1 bg-slate-100 rounded-full overflow-hidden">
@@ -218,10 +220,10 @@ export default function SetupForm({
             <div className="flex items-center gap-3 mb-2">
               {React.createElement(FIELD_CONFIG[step].icon, { className: "w-5 h-5 text-slate-600" })}
               <CardTitle className="text-xl font-semibold text-slate-800">
-                {FIELD_CONFIG[step].label}
+                {t(FIELD_CONFIG[step].labelKey)}
               </CardTitle>
             </div>
-            <p className="text-sm text-slate-500">{FIELD_CONFIG[step].description}</p>
+            <p className="text-sm text-slate-500">{t(FIELD_CONFIG[step].descriptionKey)}</p>
           </CardHeader>
           <CardContent className="space-y-4">
             {renderField(FIELD_CONFIG[step])}
@@ -233,17 +235,17 @@ export default function SetupForm({
             <div className="flex items-center gap-3 mb-2">
               <Shield className="w-5 h-5 text-slate-600" />
               <CardTitle className="text-xl font-semibold text-slate-800">
-                Conflict Avoidance Period
+                {t("setup.conflictPeriod")}
               </CardTitle>
             </div>
             <p className="text-sm text-slate-500">
-              Specify any time periods where you need to avoid intensive study (e.g., major exams, school events). Optional.
+              {t("setup.conflictDescription")}
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label className="text-sm text-slate-600">Start Date</Label>
+                <Label className="text-sm text-slate-600">{t("setup.startDate")}</Label>
                 <Input
                   type="date"
                   value={form.conflict_avoidance_start}
@@ -252,7 +254,7 @@ export default function SetupForm({
                 />
               </div>
               <div>
-                <Label className="text-sm text-slate-600">End Date</Label>
+                <Label className="text-sm text-slate-600">{t("setup.endDate")}</Label>
                 <Input
                   type="date"
                   value={form.conflict_avoidance_end}
@@ -262,11 +264,11 @@ export default function SetupForm({
               </div>
             </div>
             <div>
-              <Label className="text-sm text-slate-600">Reason</Label>
+              <Label className="text-sm text-slate-600">{t("setup.reason")}</Label>
               <Input
                 value={form.conflict_reason}
                 onChange={(e) => handleChange("conflict_reason", e.target.value)}
-                placeholder="e.g. AP major exam period, school mock exams"
+                placeholder={t("setup.reasonPlaceholder")}
                 className="border-slate-200"
               />
             </div>
@@ -281,7 +283,7 @@ export default function SetupForm({
           disabled={step === 0}
           className="text-slate-500"
         >
-          Back
+          {t("common.back")}
         </Button>
         {step < totalSteps - 1 ? (
           <Button
@@ -289,7 +291,7 @@ export default function SetupForm({
             disabled={!isStepValid()}
             className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
           >
-            Continue <ChevronRight className="w-4 h-4" />
+            {t("common.continue")} <ChevronRight className="w-4 h-4" />
           </Button>
         ) : (
           <Button
@@ -297,7 +299,7 @@ export default function SetupForm({
             disabled={loading || !isStepValid()}
             className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
           >
-            {loading ? "Generating Plan..." : "Generate Learning Plan"}
+            {loading ? t("setup.generating") : t("setup.generate")}
             <ChevronRight className="w-4 h-4" />
           </Button>
         )}

@@ -6,8 +6,10 @@ import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { format } from "date-fns";
 import { fetchActivePlan } from "@/lib/learning-plans";
+import { useLanguage } from "@/lib/LanguageContext";
 
 export default function DailyReminder() {
+  const { t } = useLanguage();
   const [show, setShow] = useState(false);
   const [notifEnabled, setNotifEnabled] = useState(false);
 
@@ -49,7 +51,7 @@ export default function DailyReminder() {
     if (perm === "granted") {
       setNotifEnabled(true);
       new Notification("LearnAgent", {
-        body: "Your daily mission awaits! Complete your check-in to keep your streak 🔥",
+        body: `${t("reminder.title")} ${t("reminder.description")}`,
       });
     }
   };
@@ -66,8 +68,8 @@ export default function DailyReminder() {
           <Flame className="w-5 h-5 text-white" />
         </div>
         <div className="flex-1">
-          <p className="font-bold text-slate-800 text-sm">Daily Mission Awaits! 🔥</p>
-          <p className="text-slate-500 text-xs mt-0.5">Complete today's check-in to maintain your streak and earn XP</p>
+          <p className="font-bold text-slate-800 text-sm">{t("reminder.title")}</p>
+          <p className="text-slate-500 text-xs mt-0.5">{t("reminder.description")}</p>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
           {!notifEnabled && "Notification" in window && (
@@ -75,12 +77,12 @@ export default function DailyReminder() {
               onClick={enableNotifications}
               className="hidden sm:flex items-center gap-1.5 text-xs text-amber-600 hover:text-amber-700 border border-amber-200 rounded-full px-2.5 py-1"
             >
-              <Bell className="w-3 h-3" />Enable reminders
+              <Bell className="w-3 h-3" />{t("reminder.enable")}
             </button>
           )}
           <Link to={createPageUrl("DailyCheckIn")}>
             <Button size="sm" className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white h-8 text-xs font-bold shadow-md shadow-amber-500/30 border-0">
-              <Zap className="w-3.5 h-3.5 mr-1" />Go Now!
+              <Zap className="w-3.5 h-3.5 mr-1" />{t("reminder.goNow")}
             </Button>
           </Link>
           <button onClick={dismiss} className="text-slate-400 hover:text-slate-600 p-1">

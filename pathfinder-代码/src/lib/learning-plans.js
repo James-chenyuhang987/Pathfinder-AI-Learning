@@ -1,6 +1,11 @@
 import { base44 } from "@/api/base44Client";
 
 export const ACTIVE_PLANS_QUERY_KEY = ["learning-plans", "active"];
+export const activePlanForUserQueryKey = (userId) => [
+  ...ACTIVE_PLANS_QUERY_KEY,
+  "owner",
+  userId,
+];
 
 function createdAt(plan) {
   return plan.created_date || plan.created_at || "";
@@ -24,6 +29,16 @@ export async function fetchActivePlans(limit = 1000) {
 
 export async function fetchActivePlan() {
   return selectActivePlan(await fetchActivePlans());
+}
+
+export async function fetchActivePlanForUser(userId) {
+  if (!userId) return null;
+  const plans = await base44.entities.LearningPlan.filter(
+    { owner_id: userId, status: "active" },
+    "-created_date",
+    100,
+  );
+  return selectActivePlan(plans);
 }
 
 export async function activateProvisionedPlan(planId) {

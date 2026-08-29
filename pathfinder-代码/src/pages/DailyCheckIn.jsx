@@ -30,6 +30,7 @@ import {
   selectActivePlan,
 } from "@/lib/learning-plans";
 import { toast } from "@/components/ui/use-toast";
+import { useLanguage } from "@/lib/LanguageContext";
 
 function XPBar({ current, max, label }) {
   const pct = Math.min(100, Math.round((current / max) * 100));
@@ -72,27 +73,29 @@ function AccuracyBar({ value, label, color }) {
 }
 
 function MissionBadge({ status, day }) {
+  const { t } = useLanguage();
   if (status === 'completed') return (
     <div className="flex items-center gap-1.5 px-3 py-1 bg-emerald-100 border border-emerald-300 rounded-full">
       <Trophy className="w-3.5 h-3.5 text-emerald-600" />
-      <span className="text-xs font-bold text-emerald-700">MISSION COMPLETE</span>
+      <span className="text-xs font-bold text-emerald-700">{t("checkIn.missionComplete")}</span>
     </div>
   );
   if (status === 'pending_answers') return (
     <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-100 border border-amber-300 rounded-full">
       <Swords className="w-3.5 h-3.5 text-amber-600" />
-      <span className="text-xs font-bold text-amber-700">AWAITING COMBAT</span>
+      <span className="text-xs font-bold text-amber-700">{t("checkIn.awaitingCombat")}</span>
     </div>
   );
   return (
     <div className="flex items-center gap-1.5 px-3 py-1 bg-blue-100 border border-blue-300 rounded-full">
       <Star className="w-3.5 h-3.5 text-blue-600" />
-      <span className="text-xs font-bold text-blue-700">DAY {day}</span>
+      <span className="text-xs font-bold text-blue-700">{t("common.day", { day })}</span>
     </div>
   );
 }
 
 export default function DailyCheckIn() {
+  const { t } = useLanguage();
   const urlParams = new URLSearchParams(window.location.search);
   const recordIdParam = urlParams.get("record_id");
 
@@ -178,8 +181,8 @@ export default function DailyCheckIn() {
       if (unfinished) {
         await queryClient.invalidateQueries({ queryKey: ["records", plan.id] });
         toast({
-          title: "Finish the current mission first",
-          description: `Day ${unfinished.day_number} is still awaiting answers or grading.`,
+          title: t("checkIn.finishCurrent"),
+          description: t("checkIn.dayAwaiting", { day: unfinished.day_number }),
         });
         return;
       }
@@ -202,7 +205,7 @@ export default function DailyCheckIn() {
       let generatedContent;
 
       if (isConflict) {
-        setGenStatus("🛡️ Generating conflict avoidance content...");
+        setGenStatus(`🛡️ ${t("checkIn.generateConflict")}`);
         generatedContent = await base44.integrations.Core.InvokeLLM({
           prompt: buildConflictAvoidancePrompt(plan, nextDay, recentErrors),
         });
@@ -219,13 +222,13 @@ export default function DailyCheckIn() {
         if (last2.length === 2 && last2.every((record) => record.basic_accuracy >= 90)) {
           dayContext += "\n📈 SCHEDULE FIT RULE: User ≥90% for 2 consecutive days. Increase speed by 20%.";
         }
-        setGenStatus("📚 Generating today's mission content...");
+        setGenStatus(`📚 ${t("checkIn.generateToday")}`);
         generatedContent = await base44.integrations.Core.InvokeLLM({
           prompt: buildContentGeneratorPrompt(plan, dayContext, nextDay, recentErrors),
         });
       }
 
-      setGenStatus("✅ Verifying lesson and practice alignment...");
+      setGenStatus(`✅ ${t("checkIn.verify")}`);
       const verified = parseContentVerificationResponse(
         await base44.integrations.Core.InvokeLLM({
           prompt: buildContentVerifierPrompt(plan, generatedContent, scenarioType),
@@ -278,8 +281,8 @@ export default function DailyCheckIn() {
       console.error("Failed to generate daily content:", generationError);
       toast({
         variant: "destructive",
-        title: "Could not generate the next mission",
-        description: generationError.message || "Please retry without losing your current progress.",
+        title: t("checkIn.generateFailed"),
+        description: generationError.message || t("checkIn.generateFailedDescription"),
       });
     } finally {
       operationRef.current = false;
@@ -292,7 +295,7 @@ export default function DailyCheckIn() {
     if (!currentRecord || !plan || operationRef.current) return;
     operationRef.current = true;
     setLoading(true);
-    setGenStatus("⚔️ Grading your battle performance...");
+    setGenStatus(`⚔️ ${t("checkIn.grading")}`);
     answerDraftRef.current = { recordId: currentRecord.id, ...answers };
     let answersPersisted = false;
     try {
@@ -430,7 +433,7 @@ export default function DailyCheckIn() {
       console.error("Failed to grade answers:", gradingError);
       toast({
         variant: "destructive",
-        title: "Grading could not be completed",
+        title: t("checkIn.gradingFailed"),
         description: answersPersisted
           ? `${gradingError.message || "The response was invalid."} Your answers were saved; retry grading when ready.`
           : `${gradingError.message || "The response was invalid."} Your answers remain on this page but were not saved; retry before leaving.`,
@@ -454,9 +457,9 @@ export default function DailyCheckIn() {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex items-center justify-center">
         <div className="text-center">
-          <p className="text-slate-400 mb-4">No active mission found</p>
+          <p className="text-slate-400 mb-4">{t("checkIn.noMission")}</p>
           <Button onClick={() => navigateToPage("Setup")} className="bg-amber-500 hover:bg-amber-400 text-white">
-            Start Your Journey
+            {t("checkIn.startJourney")}
           </Button>
         </div>
       </div>
@@ -475,12 +478,12 @@ export default function DailyCheckIn() {
         <div className="flex items-center justify-between mb-4">
           <Button variant="ghost" onClick={() => navigateToPage("Dashboard")}
             className="text-slate-500 gap-2 hover:text-slate-700">
-            <ArrowLeft className="w-4 h-4" /> Base
+            <ArrowLeft className="w-4 h-4" /> {t("checkIn.base")}
           </Button>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-100 border border-orange-200 rounded-full">
               <Flame className="w-3.5 h-3.5 text-orange-500" />
-              <span className="text-xs font-bold text-orange-600">{streak} streak</span>
+              <span className="text-xs font-bold text-orange-600">{t("checkIn.streak", { count: streak })}</span>
             </div>
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-violet-100 border border-violet-200 rounded-full">
               <Zap className="w-3.5 h-3.5 text-violet-600" />
@@ -498,19 +501,19 @@ export default function DailyCheckIn() {
               </div>
               <div>
                 <p className="text-sm font-bold text-slate-800">{plan.program_name}</p>
-                <p className="text-xs text-slate-400">Level {level} Scholar · {totalXP} XP total</p>
+                <p className="text-xs text-slate-400">{t("checkIn.scholar", { level, xp: totalXP })}</p>
               </div>
             </div>
             {currentRecord && <MissionBadge status={currentRecord.status} day={currentRecord.day_number} />}
           </div>
-          <XPBar current={xpInLevel} max={500} label={`Level ${level} Progress`} />
+          <XPBar current={xpInLevel} max={500} label={t("checkIn.levelProgress", { level })} />
         </div>
 
         {/* Loading */}
         <GeneratingProgress
           active={loading}
           label={genStatus}
-          subLabel="AI is preparing your mission content..."
+          subLabel={t("checkIn.preparing")}
           durationSeconds={50}
         />
 
@@ -520,11 +523,11 @@ export default function DailyCheckIn() {
             <div className="w-20 h-20 bg-gradient-to-br from-amber-400 to-orange-500 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-lg">
               <Swords className="w-10 h-10 text-white" />
             </div>
-            <h2 className="text-2xl font-bold text-slate-800 mb-2">Ready for Day 1?</h2>
-            <p className="text-slate-500 mb-6">Your first mission awaits. Begin your study journey!</p>
+            <h2 className="text-2xl font-bold text-slate-800 mb-2">{t("checkIn.readyDayOne")}</h2>
+            <p className="text-slate-500 mb-6">{t("checkIn.firstMission")}</p>
             <Button onClick={generateNewDay}
               className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white gap-2 h-12 px-8 shadow-md font-bold">
-              🗡️ Launch Mission <ChevronRight className="w-4 h-4" />
+              🗡️ {t("checkIn.launchMission")} <ChevronRight className="w-4 h-4" />
             </Button>
           </div>
         )}
@@ -534,9 +537,9 @@ export default function DailyCheckIn() {
             {/* Tab navigation */}
             <div className="flex gap-1.5 mb-5 bg-white rounded-xl p-1.5 shadow-sm border border-slate-100">
               {[
-                { key: "content", label: "📖 Study Content", show: true },
-                { key: "answers", label: "⚔️ Battle", show: currentRecord.status === "pending_answers" || currentRecord.status === "pending_grading" },
-                { key: "grading", label: "🏆 Results", show: !!currentRecord.grading_result }
+                { key: "content", label: `📖 ${t("checkIn.studyContent")}`, show: true },
+                { key: "answers", label: `⚔️ ${t("checkIn.battle")}`, show: currentRecord.status === "pending_answers" || currentRecord.status === "pending_grading" },
+                { key: "grading", label: `🏆 ${t("checkIn.results")}`, show: !!currentRecord.grading_result }
               ].filter(t => t.show).map(tab => (
                 <button
                   key={tab.key}
@@ -561,8 +564,8 @@ export default function DailyCheckIn() {
                       <Target className="w-5 h-5 text-white" />
                     </div>
                     <div>
-                      <p className="text-white font-bold">Day {currentRecord.day_number} Mission Briefing</p>
-                      <p className="text-blue-200 text-xs">Study carefully — battle follows</p>
+                      <p className="text-white font-bold">{t("checkIn.briefing", { day: currentRecord.day_number })}</p>
+                      <p className="text-blue-200 text-xs">{t("checkIn.studyCarefully")}</p>
                     </div>
                   </div>
                 </div>
@@ -573,14 +576,16 @@ export default function DailyCheckIn() {
                   <div className="px-6 pb-8">
                     <div className={`border rounded-xl p-4 mb-4 text-sm ${currentRecord.status === "pending_grading" ? "bg-red-50 border-red-200 text-red-700" : "bg-amber-50 border-amber-200 text-amber-700"}`}>
                       {currentRecord.status === "pending_grading"
-                        ? "⚠️ Grading failed previously. You can re-submit your answers to try again."
-                        : `✅ Done studying? Submit your answers below to complete Day ${currentRecord.day_number}.`}
+                        ? `⚠️ ${t("checkIn.gradingRetry")}`
+                        : `✅ ${t("checkIn.doneStudying", { day: currentRecord.day_number })}`}
                     </div>
                     <Button
                       onClick={() => setViewMode("answers")}
                       className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white font-bold h-14 text-base shadow-md"
                     >
-                      ⚔️ {currentRecord.status === "pending_grading" ? "Re-submit Answers →" : `Submit Answers for Day ${currentRecord.day_number} →`}
+                      ⚔️ {currentRecord.status === "pending_grading"
+                        ? `${t("checkIn.resubmit")} →`
+                        : `${t("checkIn.submitDay", { day: currentRecord.day_number })} →`}
                     </Button>
                   </div>
                 )}
@@ -596,8 +601,8 @@ export default function DailyCheckIn() {
                       <Swords className="w-5 h-5 text-white" />
                     </div>
                     <div>
-                      <p className="text-white font-bold">Battle Mode — Day {currentRecord.day_number}</p>
-                      <p className="text-red-200 text-xs">Answer each question. Every point counts!</p>
+                      <p className="text-white font-bold">{t("checkIn.battleMode", { day: currentRecord.day_number })}</p>
+                      <p className="text-red-200 text-xs">{t("checkIn.answerEach")}</p>
                     </div>
                   </div>
                 </div>
@@ -633,11 +638,11 @@ export default function DailyCheckIn() {
                   <div className="p-5 flex items-center justify-between">
                     <div>
                       <p className="text-white/80 text-sm font-medium">
-                        {currentRecord.basic_accuracy >= 85 ? '🏆 OUTSTANDING VICTORY' :
-                         currentRecord.basic_accuracy >= 60 ? '✅ MISSION COMPLETE' : '❌ MISSION FAILED'}
+                        {currentRecord.basic_accuracy >= 85 ? `🏆 ${t("checkIn.outstanding")}` :
+                         currentRecord.basic_accuracy >= 60 ? `✅ ${t("checkIn.passed")}` : `❌ ${t("checkIn.failed")}`}
                       </p>
                       <p className="text-white text-3xl font-black mt-1">+{earnedXP} XP</p>
-                      <p className="text-white/70 text-xs mt-1">Day {currentRecord.day_number} complete</p>
+                      <p className="text-white/70 text-xs mt-1">{t("checkIn.dayComplete", { day: currentRecord.day_number })}</p>
                     </div>
                     <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center">
                       <Trophy className="w-8 h-8 text-white" />
@@ -647,13 +652,13 @@ export default function DailyCheckIn() {
                     <div className="bg-black/10 px-5 pb-5 space-y-2.5">
                       <AccuracyBar
                         value={currentRecord.basic_accuracy}
-                        label="Basic Questions"
+                        label={t("checkIn.basicQuestions")}
                         color={currentRecord.basic_accuracy >= 85 ? 'text-white' : currentRecord.basic_accuracy >= 60 ? 'text-yellow-200' : 'text-red-200'}
                       />
                       {currentRecord.advanced_accuracy != null && (
                         <AccuracyBar
                           value={currentRecord.advanced_accuracy}
-                          label="Advanced Questions"
+                          label={t("checkIn.advancedQuestions")}
                           color={currentRecord.advanced_accuracy >= 75 ? 'text-white' : 'text-yellow-200'}
                         />
                       )}
@@ -665,7 +670,7 @@ export default function DailyCheckIn() {
                   <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-xl p-4">
                     <Shield className="w-5 h-5 text-amber-500 flex-shrink-0" />
                     <p className="text-amber-700 text-sm font-medium">
-                      ⚠️ Tomorrow will be a <strong>Consolidation Day</strong> — no new content, focus on weak points.
+                      ⚠️ {t("checkIn.consolidation")}
                     </p>
                   </div>
                 )}
@@ -673,7 +678,7 @@ export default function DailyCheckIn() {
                 <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
                   <div className="bg-slate-50 border-b border-slate-100 px-6 py-4">
                     <p className="font-bold text-slate-700 flex items-center gap-2">
-                      <Star className="w-4 h-4 text-amber-500" /> Detailed Battle Report
+                      <Star className="w-4 h-4 text-amber-500" /> {t("checkIn.report")}
                     </p>
                   </div>
                   <div className="p-6 md:p-10">
@@ -691,7 +696,7 @@ export default function DailyCheckIn() {
                   disabled={loading}
                   className="w-full bg-gradient-to-r from-slate-800 to-slate-700 hover:from-slate-700 hover:to-slate-600 text-white gap-2 h-14 text-base font-bold shadow-md rounded-xl"
                 >
-                  🗡️ Launch Day {currentRecord.day_number + 1} Mission <ChevronRight className="w-5 h-5" />
+                  🗡️ {t("checkIn.launchDay", { day: currentRecord.day_number + 1 })} <ChevronRight className="w-5 h-5" />
                 </Button>
               </div>
             )}

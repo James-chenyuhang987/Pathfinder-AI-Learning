@@ -17,11 +17,16 @@ import {
   startLearningPlanGeneration,
   subscribeToSetupDraft,
 } from "@/lib/learning-plan-generation";
+import { useLanguage } from "@/lib/LanguageContext";
 
 export default function Setup() {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const userId = user?.id;
   const generation = useLearningPlanGeneration(userId);
+  const generationLabel = generation.currentStage
+    ? t(`generation.stage.${generation.currentStage}`)
+    : generation.statusLabel;
   const queryClient = useQueryClient();
   const [draftWarning, setDraftWarning] = useState("");
   const [draftRevision, setDraftRevision] = useState(0);
@@ -90,11 +95,11 @@ export default function Setup() {
         <div className="text-center mb-10">
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-slate-100 rounded-full text-xs text-slate-500 mb-4">
             <BookOpen className="w-3 h-3" />
-            Learning Check-in Agent
+            {t("setup.agent")}
           </div>
-          <h1 className="text-3xl font-bold text-slate-800">Set Up Your Learning Plan</h1>
+          <h1 className="text-3xl font-bold text-slate-800">{t("setup.title")}</h1>
           <p className="text-slate-500 mt-2 max-w-md mx-auto">
-            Configure your study parameters and we'll generate a complete learning roadmap with daily check-ins
+            {t("setup.subtitle")}
           </p>
         </div>
 
@@ -118,8 +123,8 @@ export default function Setup() {
           <div>
             <GeneratingProgress
               active={true}
-              label={generation.statusLabel}
-              subLabel="Progress is saved. You can switch tabs or continue using the app."
+              label={generationLabel}
+              subLabel={t("setup.savedHint")}
               progress={generation.progress}
             />
             <div className="flex justify-center">
@@ -128,7 +133,7 @@ export default function Setup() {
                 onClick={() => navigateToPage("Dashboard")}
                 className="gap-2"
               >
-                <LayoutDashboard className="w-4 h-4" /> Continue to Dashboard
+                <LayoutDashboard className="w-4 h-4" /> {t("setup.continueDashboard")}
               </Button>
             </div>
           </div>
@@ -144,10 +149,10 @@ export default function Setup() {
                 onClick={() => navigateToPage("Dashboard")}
                 className="bg-slate-800 hover:bg-slate-700 text-white h-12 px-8"
               >
-                Go to Dashboard →
+                {t("common.goToDashboard")} →
               </Button>
               <Button variant="outline" onClick={handleEdit}>
-                Create Another Plan
+                {t("setup.createAnother")}
               </Button>
             </div>
           </div>
@@ -158,7 +163,7 @@ export default function Setup() {
             <div className="w-12 h-12 bg-red-50 rounded-xl flex items-center justify-center mx-auto mb-4">
               <AlertTriangle className="w-6 h-6 text-red-500" />
             </div>
-            <h2 className="text-xl font-bold text-slate-800">Plan generation stopped safely</h2>
+            <h2 className="text-xl font-bold text-slate-800">{t("setup.stopped")}</h2>
             <p className="text-sm text-slate-500 mt-2 mb-6">{generation.error}</p>
             <div className="flex justify-center gap-3">
               <Button
@@ -166,10 +171,10 @@ export default function Setup() {
                 disabled={!generation.formData || loading}
                 className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
               >
-                <RotateCcw className="w-4 h-4" /> Resume from Failed Step
+                <RotateCcw className="w-4 h-4" /> {t("setup.resume")}
               </Button>
               <Button variant="outline" onClick={handleEdit} className="gap-2">
-                <Pencil className="w-4 h-4" /> Edit Details
+                <Pencil className="w-4 h-4" /> {t("setup.edit")}
               </Button>
             </div>
           </div>

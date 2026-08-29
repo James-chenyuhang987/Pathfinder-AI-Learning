@@ -10,8 +10,10 @@ import {
   fetchActivePlans,
   selectActivePlan,
 } from "@/lib/learning-plans";
+import { useLanguage } from "@/lib/LanguageContext";
 
 function MessageBubble({ message }) {
+  const { t } = useLanguage();
   const isUser = message.role === "user";
   if (!message.content) return null;
   return (
@@ -52,22 +54,23 @@ function MessageBubble({ message }) {
       </div>
       {isUser && (
         <div className="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center flex-shrink-0 mt-1 text-xs font-semibold text-slate-500">
-          You
+          {t("chat.you")}
         </div>
       )}
     </div>
   );
 }
 
-const PHILOSOPHY_TIPS = [
-  "💡 The guide won't give you the answer — it'll help you discover it yourself.",
-  "🔁 Each step has multiple dialogues. Take your time at each level.",
-  "📊 Expect a progress report every few exchanges to track where you are.",
-  "🌱 When you spot a flaw in the AI's suggestion, that's level progression.",
-  "🗺️ You'll end with a factor-relationship map of everything you discovered.",
+const PHILOSOPHY_TIP_KEYS = [
+  "chat.tipDiscover",
+  "chat.tipDialogue",
+  "chat.tipProgress",
+  "chat.tipChallenge",
+  "chat.tipMap",
 ];
 
 export default function SocraticChat() {
+  const { language, t } = useLanguage();
   const [conversation, setConversation] = useState(null);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -92,7 +95,7 @@ export default function SocraticChat() {
   const activePlan = selectActivePlan(plans);
 
   useEffect(() => {
-    const interval = setInterval(() => setTipIndex(i => (i + 1) % PHILOSOPHY_TIPS.length), 4000);
+    const interval = setInterval(() => setTipIndex(i => (i + 1) % PHILOSOPHY_TIP_KEYS.length), 4000);
     return () => clearInterval(interval);
   }, []);
 
@@ -131,20 +134,25 @@ export default function SocraticChat() {
         });
       } catch (subscriptionError) {
         console.warn("Subscription failed:", subscriptionError);
-        setError("Live chat updates are unavailable. Start a new session to reconnect.");
+        setError(t("chat.liveUnavailable"));
       }
 
       const contextMsg = activePlan
         ? `Context: The user is studying "${activePlan.program_name}". Current foundation: "${activePlan.current_foundation}". Day ${activePlan.current_day} of ${activePlan.total_duration}. Goals: min="${activePlan.minimum_goal}", sprint="${activePlan.sprint_goal}". Greet the user warmly, briefly explain your Socratic co-evolution philosophy (that both of you will grow together through dialogue — no upper limit), then ask what specific concept or difficulty from their studies they'd like to explore today.`
         : `Greet the user warmly. Briefly explain your Socratic co-evolution philosophy — that through structured dialogue, both the AI and user grow together with no upper limit. Ask what subject or difficulty they'd like to explore.`;
 
-      await base44.agents.addMessage(conv, { role: "user", content: contextMsg });
+      await base44.agents.addMessage(conv, {
+        role: "user",
+        content: language === "zh-CN"
+          ? `${contextMsg} Respond in Simplified Chinese unless the user asks for another language.`
+          : contextMsg,
+      });
     } catch (e) {
       if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
       console.warn("Failed to initialize conversation:", e);
       setConversation(null);
       setMessages([]);
-      setError("The guide could not start. Start a new session to retry.");
+      setError(t("chat.startFailed"));
     } finally {
       initializingRef.current = false;
       if (mountedRef.current) setInitializing(false);
@@ -172,7 +180,7 @@ export default function SocraticChat() {
       if (!mountedRef.current) return;
       console.warn("Conversation stale, reinitializing:", e);
       setInput(text);
-      setError("Your message was not sent. A new conversation was opened; please send it again.");
+      setError(t("chat.messageFailed"));
       preserveStartErrorRef.current = true;
       conversationEpochRef.current += 1;
       unsubscribeRef.current?.();
@@ -217,9 +225,9 @@ export default function SocraticChat() {
               <Sparkles className="w-4 h-4 text-violet-600" />
             </div>
             <div>
-              <p className="font-semibold text-slate-800 text-sm">Socratic Learning Guide</p>
+              <p className="font-semibold text-slate-800 text-sm">{t("chat.guide")}</p>
               <p className="text-xs text-slate-400">
-                {activePlan ? activePlan.program_name : "Co-evolution through dialogue"}
+                {activePlan ? activePlan.program_name : t("chat.coEvolution")}
               </p>
             </div>
           </div>
@@ -229,13 +237,13 @@ export default function SocraticChat() {
           className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-700 px-3 py-1.5 hover:bg-slate-100 rounded-lg transition-colors"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          New session
+          {t("chat.newSession")}
         </button>
       </div>
 
       {/* Philosophy tip banner */}
       <div className="bg-violet-50 border-b border-violet-100 px-4 py-2 text-center">
-        <p className="text-xs text-violet-600 transition-all">{PHILOSOPHY_TIPS[tipIndex]}</p>
+        <p className="text-xs text-violet-600 transition-all">{t(PHILOSOPHY_TIP_KEYS[tipIndex])}</p>
       </div>
 
       {/* Main layout */}
@@ -245,7 +253,7 @@ export default function SocraticChat() {
           <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
            {(error || plansError) && (
              <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
-               {plansError ? "Your learning plan could not be loaded. Reload the page to retry." : error}
+               {plansError ? t("chat.planFailed") : error}
              </div>
            )}
            {initializing || plansLoading ? (
@@ -254,8 +262,8 @@ export default function SocraticChat() {
                   <Sparkles className="w-7 h-7 text-violet-600" />
                 </div>
                 <div className="text-center">
-                  <p className="font-semibold text-slate-700">Preparing your Socratic Guide</p>
-                  <p className="text-sm text-slate-400 mt-1">Calibrating to your learning level...</p>
+                  <p className="font-semibold text-slate-700">{t("chat.preparingFull")}</p>
+                  <p className="text-sm text-slate-400 mt-1">{t("chat.calibrating")}</p>
                 </div>
                 <Loader2 className="w-5 h-5 animate-spin text-violet-400" />
               </div>
@@ -287,7 +295,7 @@ export default function SocraticChat() {
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={handleKey}
-                placeholder="Share your thoughts, ask a question, or challenge an idea..."
+                placeholder={t("chat.placeholder")}
                 rows={2}
                 className="flex-1 resize-none text-sm border border-slate-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-violet-300 max-h-32"
                 disabled={initializing}
@@ -300,7 +308,7 @@ export default function SocraticChat() {
                 <Send className="w-4 h-4" />
               </Button>
             </div>
-            <p className="text-xs text-slate-400 mt-2 text-center">Enter to send · Shift+Enter for new line</p>
+            <p className="text-xs text-slate-400 mt-2 text-center">{t("chat.sendHint")}</p>
           </div>
         </div>
 
@@ -308,32 +316,32 @@ export default function SocraticChat() {
         <div className="hidden lg:block w-72 border-l border-slate-100 bg-white p-5 overflow-y-auto flex-shrink-0">
           <div className="flex items-center gap-2 mb-4">
             <TrendingUp className="w-4 h-4 text-violet-600" />
-            <h3 className="font-semibold text-slate-700 text-sm">Mathematical Modeling Steps</h3>
+            <h3 className="font-semibold text-slate-700 text-sm">{t("chat.steps")}</h3>
           </div>
           <div className="space-y-4">
             {[
               {
                 step: "1",
-                title: "Problem Analysis",
-                desc: "Clearly define what the real question is — not the surface symptom, but the root problem.",
+                title: t("chat.stepProblem"),
+                desc: t("chat.stepProblemDescription"),
                 color: "bg-blue-50 border-blue-200 text-blue-700"
               },
               {
                 step: "2",
-                title: "Factor Analysis",
-                desc: "Identify candidate factors. Choose which ones matter. Add your own. The guide introduces them gradually.",
+                title: t("chat.stepFactors"),
+                desc: t("chat.stepFactorsDescription"),
                 color: "bg-emerald-50 border-emerald-200 text-emerald-700"
               },
               {
                 step: "3",
-                title: "Basic Assumptions",
-                desc: "State simplifying assumptions explicitly. Accept, reject, or refine each one together.",
+                title: t("chat.stepAssumptions"),
+                desc: t("chat.stepAssumptionsDescription"),
                 color: "bg-amber-50 border-amber-200 text-amber-700"
               },
               {
                 step: "4",
-                title: "Model Establishment",
-                desc: "Build a conceptual model or recommendation together, grounded in all prior steps.",
+                title: t("chat.stepModel"),
+                desc: t("chat.stepModelDescription"),
                 color: "bg-violet-50 border-violet-200 text-violet-700"
               }
             ].map(s => (
@@ -350,10 +358,10 @@ export default function SocraticChat() {
           <div className="mt-6 p-3 bg-slate-50 rounded-xl border border-slate-100">
             <div className="flex items-center gap-1.5 mb-2">
               <BookOpen className="w-3.5 h-3.5 text-slate-500" />
-              <span className="text-xs font-semibold text-slate-600">Core Philosophy</span>
+              <span className="text-xs font-semibold text-slate-600">{t("chat.philosophy")}</span>
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
-              AI cannot empower humans — humans empower AI. Through dialogue, both grow together from Level N to N+1, with no upper limit.
+              {t("chat.philosophyDescription")}
             </p>
           </div>
         </div>

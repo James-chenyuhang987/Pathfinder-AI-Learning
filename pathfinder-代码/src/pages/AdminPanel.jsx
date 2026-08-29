@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/lib/AuthContext";
+import { useLanguage } from "@/lib/LanguageContext";
 
 function CopyId({ id }) {
   const [copied, setCopied] = React.useState(false);
@@ -25,6 +26,7 @@ function CopyId({ id }) {
 
 export default function AdminPanel() {
   const { user } = useAuth();
+  const { t, formatDate } = useLanguage();
   const isAdmin = user?.role === "admin";
 
   const { data: plans, isLoading } = useQuery({
@@ -57,9 +59,9 @@ export default function AdminPanel() {
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="max-w-sm text-center bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
           <Users className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-          <h1 className="text-xl font-bold text-slate-800">Admin access required</h1>
+          <h1 className="text-xl font-bold text-slate-800">{t("access.adminRequired")}</h1>
           <p className="text-sm text-slate-500 mt-2">
-            This page is restricted to system administrators.
+            {t("access.adminDescription")}
           </p>
         </div>
       </div>
@@ -97,23 +99,23 @@ export default function AdminPanel() {
         {/* Header */}
         <div className="flex items-center gap-4 mb-6">
           <Button variant="ghost" onClick={() => navigateToPage("Dashboard")} className="text-slate-500 gap-2">
-            <ArrowLeft className="w-4 h-4" /> Back
+            <ArrowLeft className="w-4 h-4" /> {t("common.back")}
           </Button>
           <div>
             <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-              <Users className="w-6 h-6 text-slate-600" /> Admin Panel
+              <Users className="w-6 h-6 text-slate-600" /> {t("admin.title")}
             </h1>
-            <p className="text-sm text-slate-500">{users.length} users · {plans.length} learning plans</p>
+            <p className="text-sm text-slate-500">{t("admin.summary", { users: users.length, plans: plans.length })}</p>
           </div>
         </div>
 
         {/* Summary stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           {[
-            { label: "Total Users", value: users.length, icon: Users, color: "text-blue-600", bg: "bg-blue-50" },
-            { label: "Learning Plans", value: plans.length, icon: BookOpen, color: "text-violet-600", bg: "bg-violet-50" },
-            { label: "Agent Sessions", value: (Array.isArray(convList) ? convList : []).length, icon: Zap, color: "text-amber-600", bg: "bg-amber-50" },
-            { label: "Completed Days", value: records.filter(r => r.status === 'completed').length, icon: Trophy, color: "text-emerald-600", bg: "bg-emerald-50" },
+            { label: t("admin.totalUsers"), value: users.length, icon: Users, color: "text-blue-600", bg: "bg-blue-50" },
+            { label: t("admin.learningPlans"), value: plans.length, icon: BookOpen, color: "text-violet-600", bg: "bg-violet-50" },
+            { label: t("admin.agentSessions"), value: (Array.isArray(convList) ? convList : []).length, icon: Zap, color: "text-amber-600", bg: "bg-amber-50" },
+            { label: t("admin.completedDays"), value: records.filter(r => r.status === 'completed').length, icon: Trophy, color: "text-emerald-600", bg: "bg-emerald-50" },
           ].map((stat, i) => (
             <Card key={i} className="border-0 shadow-sm">
               <CardContent className="p-4 flex items-center gap-3">
@@ -132,13 +134,13 @@ export default function AdminPanel() {
         {/* User table */}
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">Users & Learning Plans</CardTitle>
+            <CardTitle className="text-base">{t("admin.usersAndPlans")}</CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {isLoading ? (
-              <div className="py-12 text-center text-slate-400">Loading...</div>
+              <div className="py-12 text-center text-slate-400">{t("common.loading")}</div>
             ) : users.length === 0 ? (
-              <div className="py-12 text-center text-slate-400">No users found</div>
+              <div className="py-12 text-center text-slate-400">{t("admin.noUsers")}</div>
             ) : (
               <div className="divide-y divide-slate-50">
                 {users.map((user, i) => (
@@ -152,14 +154,14 @@ export default function AdminPanel() {
                           <div>
                             <p className="text-sm font-semibold text-slate-800 truncate">{user.email}</p>
                             <div className="flex items-center gap-2">
-                              <span className="text-xs text-slate-400">{user.plans.length} plan(s)</span>
+                              <span className="text-xs text-slate-400">{t("admin.planCount", { count: user.plans.length })}</span>
                               <span className="text-xs text-slate-300">·</span>
-                              <span className="text-xs text-emerald-600 font-medium">{user.totalDays} days done</span>
+                              <span className="text-xs text-emerald-600 font-medium">{t("admin.daysDone", { count: user.totalDays })}</span>
                               {convByUser[user.email] && (
                                 <>
                                   <span className="text-xs text-slate-300">·</span>
                                   <span className="text-xs text-violet-600 font-medium">
-                                    {convByUser[user.email].length} AI session(s)
+                                    {t("admin.aiSessionCount", { count: convByUser[user.email].length })}
                                   </span>
                                 </>
                               )}
@@ -179,11 +181,11 @@ export default function AdminPanel() {
                                     plan.status === 'completed' ? 'bg-blue-100 text-blue-700' :
                                     'bg-slate-100 text-slate-600'
                                   }`}>
-                                    {plan.status}
+                                    {t(`status.${plan.status}`)}
                                   </Badge>
                                 </div>
                                 <div className="flex items-center gap-3 mt-0.5">
-                                  <span className="text-xs text-slate-400">Day {plan.current_day} · {plan.total_duration}</span>
+                                  <span className="text-xs text-slate-400">{t("common.day", { day: plan.current_day })} · {plan.total_duration}</span>
                                   <CopyId id={plan.id} />
                                 </div>
                               </div>
@@ -209,7 +211,7 @@ export default function AdminPanel() {
           <Card className="border-0 shadow-sm mt-4">
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
-                <Zap className="w-4 h-4 text-violet-600" /> Agent Conversations
+                <Zap className="w-4 h-4 text-violet-600" /> {t("admin.agentConversations")}
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
@@ -217,15 +219,15 @@ export default function AdminPanel() {
                 {convList.slice(0, 50).map((conv, i) => (
                   <div key={i} className="px-4 py-3 flex items-center justify-between hover:bg-slate-50">
                     <div>
-                      <p className="text-sm font-medium text-slate-700">{conv.metadata?.name || "Untitled Session"}</p>
+                      <p className="text-sm font-medium text-slate-700">{conv.metadata?.name || t("admin.untitledSession")}</p>
                       <div className="flex items-center gap-2 mt-0.5">
                         <p className="text-xs text-slate-400">{conv.created_by_id || "unknown"}</p>
                         <CopyId id={conv.id} />
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-slate-400">{conv.messages?.length || 0} msgs</span>
-                      <span className="text-xs text-slate-300">{conv.created_date ? new Date(conv.created_date).toLocaleDateString() : ''}</span>
+                      <span className="text-xs text-slate-400">{t("admin.messageCount", { count: conv.messages?.length || 0 })}</span>
+                      <span className="text-xs text-slate-300">{conv.created_date ? formatDate(conv.created_date) : ""}</span>
                     </div>
                   </div>
                 ))}

@@ -5,6 +5,7 @@ import { Users, BookOpen, Trophy, BarChart3, ChevronDown, ChevronUp, Copy, Check
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/lib/AuthContext";
+import { useLanguage } from "@/lib/LanguageContext";
 
 function AccuracyPill({ value, label }) {
   if (value == null) return null;
@@ -13,6 +14,7 @@ function AccuracyPill({ value, label }) {
 }
 
 function StudentCard({ email, plans, records }) {
+  const { t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const completedDays = records.filter(r => r.status === 'completed').length;
   const activePlan = plans.find(p => p.status === 'active');
@@ -40,9 +42,9 @@ function StudentCard({ email, plans, records }) {
             <p className="text-sm font-semibold text-slate-800">{email}</p>
             <div className="flex items-center gap-2 mt-0.5 flex-wrap">
               {activePlan && <span className="text-xs text-slate-500">📘 {activePlan.program_name}</span>}
-              <span className="text-xs text-emerald-600 font-medium">✅ {completedDays} days</span>
-              {streak > 1 && <span className="text-xs text-orange-500 font-medium">🔥 {streak} streak</span>}
-              {avgBasic != null && <AccuracyPill value={avgBasic} label="avg" />}
+              <span className="text-xs text-emerald-600 font-medium">✅ {t("teacher.days", { count: completedDays })}</span>
+              {streak > 1 && <span className="text-xs text-orange-500 font-medium">🔥 {t("teacher.streak", { count: streak })}</span>}
+              {avgBasic != null && <AccuracyPill value={avgBasic} label={t("teacher.average")} />}
             </div>
           </div>
         </div>
@@ -52,18 +54,18 @@ function StudentCard({ email, plans, records }) {
       {expanded && (
         <div className="bg-slate-50 border-t border-slate-100 p-4 space-y-4">
           <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Learning Plans</p>
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">{t("teacher.learningPlans")}</p>
             <div className="space-y-2">
-              {plans.length === 0 ? <p className="text-xs text-slate-400">No plans yet</p> : plans.map(plan => (
+              {plans.length === 0 ? <p className="text-xs text-slate-400">{t("teacher.noPlans")}</p> : plans.map(plan => (
                 <div key={plan.id} className="bg-white rounded-lg border border-slate-100 p-3">
                   <div className="flex items-center justify-between">
                     <p className="text-sm font-medium text-slate-700">{plan.program_name}</p>
                     <Badge className={plan.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}>
-                      {plan.status}
+                      {t(`status.${plan.status}`)}
                     </Badge>
                   </div>
                   <div className="flex items-center gap-3 mt-1.5 text-xs text-slate-400">
-                    <span>Day {plan.current_day} / {plan.total_duration}</span>
+                    <span>{t("common.day", { day: plan.current_day })} / {plan.total_duration}</span>
                     <span>🎯 {plan.minimum_goal}</span>
                   </div>
                 </div>
@@ -72,12 +74,12 @@ function StudentCard({ email, plans, records }) {
           </div>
           {recentRecords.length > 0 && (
             <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Recent Sessions</p>
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">{t("teacher.recentSessions")}</p>
               <div className="space-y-1.5">
                 {recentRecords.map(rec => (
                   <div key={rec.id} className="bg-white rounded-lg border border-slate-100 p-2.5 flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono text-slate-400">Day {rec.day_number}</span>
+                      <span className="text-xs font-mono text-slate-400">{t("common.day", { day: rec.day_number })}</span>
                       <span className="text-xs text-slate-500">{rec.date}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -96,6 +98,7 @@ function StudentCard({ email, plans, records }) {
 }
 
 function ClassCodeBanner({ classroom }) {
+  const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
   const copy = () => {
     navigator.clipboard.writeText(classroom.class_code);
@@ -110,7 +113,7 @@ function ClassCodeBanner({ classroom }) {
       </div>
       <div className="flex-1">
         <p className="text-sm font-bold text-slate-700">{classroom.class_name}</p>
-        <p className="text-xs text-slate-500">Share this code with your students</p>
+        <p className="text-xs text-slate-500">{t("teacher.shareCode")}</p>
       </div>
       <div className="flex items-center gap-2 bg-white border border-blue-200 rounded-xl px-4 py-2">
         <span className="font-mono text-xl font-bold text-blue-700 tracking-widest">{classroom.class_code}</span>
@@ -126,6 +129,7 @@ export default function TeacherDashboard() {
   const [activeTab, setActiveTab] = useState("students");
   const [filterPlan, setFilterPlan] = useState("");
   const { user: currentUser } = useAuth();
+  const { t } = useLanguage();
   const isAdmin = currentUser?.role === "admin";
   const canViewTeacherDashboard = currentUser?.app_role === "teacher" || isAdmin;
 
@@ -170,9 +174,9 @@ export default function TeacherDashboard() {
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="max-w-sm text-center bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
           <ShieldCheck className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-          <h1 className="text-xl font-bold text-slate-800">Teacher access required</h1>
+          <h1 className="text-xl font-bold text-slate-800">{t("access.teacherRequired")}</h1>
           <p className="text-sm text-slate-500 mt-2">
-            This page is restricted to teachers and system administrators.
+            {t("access.teacherDescription")}
           </p>
         </div>
       </div>
@@ -213,8 +217,8 @@ export default function TeacherDashboard() {
   })();
 
   const tabs = [
-    { id: "students", label: "My Students", icon: Users },
-    ...(isAdmin ? [{ id: "admin", label: "Admin Panel", icon: ShieldCheck }] : []),
+    { id: "students", label: t("teacher.myStudents"), icon: Users },
+    ...(isAdmin ? [{ id: "admin", label: t("teacher.adminPanel"), icon: ShieldCheck }] : []),
   ];
 
   return (
@@ -222,9 +226,9 @@ export default function TeacherDashboard() {
       <div className="max-w-4xl mx-auto">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-            <Users className="w-6 h-6 text-violet-600" /> Teacher Dashboard
+            <Users className="w-6 h-6 text-violet-600" /> {t("teacher.title")}
           </h1>
-          <p className="text-sm text-slate-500 mt-1">Monitor your students and manage your class</p>
+          <p className="text-sm text-slate-500 mt-1">{t("teacher.subtitle")}</p>
         </div>
 
         {/* Tabs */}
@@ -245,17 +249,17 @@ export default function TeacherDashboard() {
             {classroom && <ClassCodeBanner classroom={classroom} />}
             {!classroom && !isLoading && (
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-6 text-sm text-amber-700">
-                ⚠️ No classroom found. You may have registered before this feature was added. Please switch role and re-register as Teacher to create a class.
+                ⚠️ {t("teacher.noClassroom")}
               </div>
             )}
 
             {/* Summary */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
               {[
-                { label: "Students", value: enrolledEmails.length, icon: Users, color: "text-violet-600", bg: "bg-violet-50" },
-                { label: "Active Plans", value: myPlans.filter(p => p.status === 'active').length, icon: BookOpen, color: "text-blue-600", bg: "bg-blue-50" },
-                { label: "Days Completed", value: totalCompleted, icon: Trophy, color: "text-emerald-600", bg: "bg-emerald-50" },
-                { label: "Avg Accuracy", value: avgOverall != null ? `${avgOverall}%` : "—", icon: BarChart3, color: "text-amber-600", bg: "bg-amber-50" },
+                { label: t("teacher.students"), value: enrolledEmails.length, icon: Users, color: "text-violet-600", bg: "bg-violet-50" },
+                { label: t("teacher.activePlans"), value: myPlans.filter(p => p.status === 'active').length, icon: BookOpen, color: "text-blue-600", bg: "bg-blue-50" },
+                { label: t("teacher.daysCompleted"), value: totalCompleted, icon: Trophy, color: "text-emerald-600", bg: "bg-emerald-50" },
+                { label: t("teacher.averageAccuracy"), value: avgOverall != null ? `${avgOverall}%` : "—", icon: BarChart3, color: "text-amber-600", bg: "bg-amber-50" },
               ].map((stat, i) => (
                 <Card key={i} className="border-0 shadow-sm">
                   <CardContent className="p-4 flex items-center gap-3">
@@ -272,24 +276,24 @@ export default function TeacherDashboard() {
             </div>
 
             <div className="mb-4">
-              <input type="text" placeholder="Filter by program name..."
+              <input type="text" placeholder={t("teacher.filterProgram")}
                 value={filterPlan} onChange={e => setFilterPlan(e.target.value)}
                 className="w-full h-10 px-4 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-300"
               />
             </div>
 
             {isLoading ? (
-              <div className="py-12 text-center text-slate-400">Loading student data...</div>
+              <div className="py-12 text-center text-slate-400">{t("teacher.loadingData")}</div>
             ) : !classroom ? (
               <div className="py-12 text-center">
                 <Hash className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-                <p className="text-slate-400">Create a class to start tracking students</p>
+                <p className="text-slate-400">{t("teacher.createClassTracking")}</p>
               </div>
             ) : filtered.length === 0 ? (
               <div className="py-12 text-center">
                 <Users className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-                <p className="text-slate-400 font-medium">No students have joined yet</p>
-                <p className="text-xs text-slate-300 mt-1">Share your class code <strong className="text-slate-400">{classroom.class_code}</strong> so students can join</p>
+                <p className="text-slate-400 font-medium">{t("teacher.noStudents")}</p>
+                <p className="text-xs text-slate-300 mt-1">{t("teacher.shareCodeJoin", { code: classroom.class_code })}</p>
               </div>
             ) : (
               <div className="space-y-3">
@@ -311,6 +315,7 @@ export default function TeacherDashboard() {
 
 // Inline Admin Panel for teachers
 function AdminPanelEmbed() {
+  const { t } = useLanguage();
   const { data: plans = [], isLoading } = useQuery({
     queryKey: ['all-plans-admin'],
     queryFn: () => base44.entities.LearningPlan.list('-created_date', 200),
@@ -348,9 +353,9 @@ function AdminPanelEmbed() {
     <div className="space-y-6">
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         {[
-          { label: "Total Users", value: users.length, color: "text-blue-600", bg: "bg-blue-50" },
-          { label: "Learning Plans", value: plans.length, color: "text-violet-600", bg: "bg-violet-50" },
-          { label: "Classrooms", value: classrooms.length, color: "text-emerald-600", bg: "bg-emerald-50" },
+          { label: t("admin.totalUsers"), value: users.length, color: "text-blue-600", bg: "bg-blue-50" },
+          { label: t("admin.learningPlans"), value: plans.length, color: "text-violet-600", bg: "bg-violet-50" },
+          { label: t("admin.classrooms"), value: classrooms.length, color: "text-emerald-600", bg: "bg-emerald-50" },
         ].map((s, i) => (
           <Card key={i} className="border-0 shadow-sm">
             <CardContent className="p-4">
@@ -363,13 +368,13 @@ function AdminPanelEmbed() {
 
       {/* Classrooms */}
       <div>
-        <h3 className="text-sm font-bold text-slate-600 mb-3 uppercase tracking-wide">All Classrooms</h3>
+        <h3 className="text-sm font-bold text-slate-600 mb-3 uppercase tracking-wide">{t("admin.allClassrooms")}</h3>
         <div className="space-y-2">
           {classrooms.map(c => (
             <div key={c.id} className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-between">
               <div>
                 <p className="text-sm font-semibold text-slate-700">{c.class_name}</p>
-                <p className="text-xs text-slate-400">{c.teacher_email} · {(c.student_emails || []).length} students</p>
+                <p className="text-xs text-slate-400">{c.teacher_email} · {t("admin.studentCount", { count: (c.student_emails || []).length })}</p>
               </div>
               <div className="flex items-center gap-2">
                 <span className="font-mono text-sm font-bold text-blue-600">{c.class_code}</span>
@@ -379,15 +384,15 @@ function AdminPanelEmbed() {
               </div>
             </div>
           ))}
-          {!classrooms.length && <p className="text-sm text-slate-400">No classrooms yet</p>}
+          {!classrooms.length && <p className="text-sm text-slate-400">{t("admin.noClassrooms")}</p>}
         </div>
       </div>
 
       {/* All users */}
       <div>
-        <h3 className="text-sm font-bold text-slate-600 mb-3 uppercase tracking-wide">All Users & Plans</h3>
+        <h3 className="text-sm font-bold text-slate-600 mb-3 uppercase tracking-wide">{t("admin.allUsersPlans")}</h3>
         {isLoading ? (
-          <p className="text-slate-400 text-sm">Loading...</p>
+          <p className="text-slate-400 text-sm">{t("common.loading")}</p>
         ) : (
           <div className="space-y-2">
             {users.map((u, i) => (
@@ -400,8 +405,8 @@ function AdminPanelEmbed() {
                     <p className="text-sm font-medium text-slate-700 truncate">{u.email}</p>
                   </div>
                   <div className="flex items-center gap-2 text-xs text-slate-400">
-                    <span>{u.plans.length} plan(s)</span>
-                    <span className="text-emerald-600 font-medium">{u.totalDays} days</span>
+                    <span>{t("admin.planCount", { count: u.plans.length })}</span>
+                    <span className="text-emerald-600 font-medium">{t("teacher.days", { count: u.totalDays })}</span>
                   </div>
                 </div>
               </div>

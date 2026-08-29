@@ -2,13 +2,15 @@ import React from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useLanguage } from "@/lib/LanguageContext";
 
 export default function ErrorBookTable({ errors, onToggleReview }) {
+  const { formatDate, t } = useLanguage();
   if (!errors || errors.length === 0) {
     return (
       <div className="text-center py-12 text-slate-400">
-        <p className="text-lg">No errors recorded yet</p>
-        <p className="text-sm mt-1">Complete practice questions and submit answers to see errors here</p>
+        <p className="text-lg">{t("errorBook.emptyTitle")}</p>
+        <p className="text-sm mt-1">{t("errorBook.emptyDescription")}</p>
       </div>
     );
   }
@@ -18,21 +20,21 @@ export default function ErrorBookTable({ errors, onToggleReview }) {
       <Table>
         <TableHeader>
           <TableRow className="bg-slate-50">
-            <TableHead className="text-xs font-semibold w-24">Date</TableHead>
-            <TableHead className="text-xs font-semibold">Question (Condensed)</TableHead>
-            <TableHead className="text-xs font-semibold w-24">Your Ans</TableHead>
-            <TableHead className="text-xs font-semibold w-24">Correct</TableHead>
-            <TableHead className="text-xs font-semibold">Error Reason</TableHead>
-            <TableHead className="text-xs font-semibold">Core Test Point</TableHead>
-            <TableHead className="text-xs font-semibold w-20">Type</TableHead>
-            <TableHead className="text-xs font-semibold w-20">Review</TableHead>
-            <TableHead className="text-xs font-semibold w-16"># Errors</TableHead>
+            <TableHead className="text-xs font-semibold w-24">{t("errorBook.date")}</TableHead>
+            <TableHead className="text-xs font-semibold">{t("errorBook.question")}</TableHead>
+            <TableHead className="text-xs font-semibold w-24">{t("errorBook.yourAnswer")}</TableHead>
+            <TableHead className="text-xs font-semibold w-24">{t("errorBook.correct")}</TableHead>
+            <TableHead className="text-xs font-semibold">{t("errorBook.reason")}</TableHead>
+            <TableHead className="text-xs font-semibold">{t("errorBook.testPoint")}</TableHead>
+            <TableHead className="text-xs font-semibold w-20">{t("errorBook.type")}</TableHead>
+            <TableHead className="text-xs font-semibold w-20">{t("errorBook.review")}</TableHead>
+            <TableHead className="text-xs font-semibold w-16">{t("errorBook.count")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {errors.map((err, idx) => (
             <TableRow key={err.id || idx} className="hover:bg-slate-50/50">
-              <TableCell className="text-xs text-slate-500">{err.error_date || '-'}</TableCell>
+              <TableCell className="text-xs text-slate-500">{formatDate(err.error_date) || '-'}</TableCell>
               <TableCell className="text-xs text-slate-700 max-w-[200px] truncate">
                 {err.question_condensed || err.original_question?.substring(0, 100)}
               </TableCell>
