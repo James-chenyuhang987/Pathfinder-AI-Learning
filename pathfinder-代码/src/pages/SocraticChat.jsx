@@ -4,7 +4,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Send, Loader2, Sparkles, RotateCcw, ArrowLeft, BookOpen, TrendingUp } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { createPageUrl } from "@/utils";
+import { navigateToPage } from "@/utils";
+import {
+  ACTIVE_PLANS_QUERY_KEY,
+  fetchActivePlans,
+  selectActivePlan,
+} from "@/lib/learning-plans";
 
 function MessageBubble({ message }) {
   const isUser = message.role === "user";
@@ -67,72 +72,92 @@ export default function SocraticChat() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  const [initializing, setInitializing] = useState(true);
+  const [initializing, setInitializing] = useState(false);
+  const [error, setError] = useState("");
   const [tipIndex, setTipIndex] = useState(0);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
   const unsubscribeRef = useRef(null);
+  const initializingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const conversationEpochRef = useRef(0);
+  const preserveStartErrorRef = useRef(false);
 
-  const { data: plans } = useQuery({
-    queryKey: ['plans'],
-    queryFn: () => base44.entities.LearningPlan.list('-created_date', 5),
+  const { data: plans, isFetching: plansLoading, isError: plansError } = useQuery({
+    queryKey: ACTIVE_PLANS_QUERY_KEY,
+    queryFn: () => fetchActivePlans(),
     initialData: []
   });
 
-  const activePlan = plans.find(p => p.status === 'active');
+  const activePlan = selectActivePlan(plans);
 
   useEffect(() => {
     const interval = setInterval(() => setTipIndex(i => (i + 1) % PHILOSOPHY_TIPS.length), 4000);
     return () => clearInterval(interval);
   }, []);
 
-  const initStartedRef = useRef(false);
-
   useEffect(() => {
-    if (initStartedRef.current) return;
-    initStartedRef.current = true;
-    initConversation();
-  }, [plans]);
+    if (!plansLoading && !plansError && !conversation && !initializing) {
+      initConversation();
+    }
+  }, [plansLoading, plansError, conversation, initializing, activePlan?.id]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   const initConversation = async () => {
-    if (unsubscribeRef.current) {
-      unsubscribeRef.current();
-      unsubscribeRef.current = null;
-    }
+    if (initializingRef.current) return;
+    initializingRef.current = true;
+    const epoch = ++conversationEpochRef.current;
+    unsubscribeRef.current?.();
+    unsubscribeRef.current = null;
     setInitializing(true);
+    if (!preserveStartErrorRef.current) setError("");
+    preserveStartErrorRef.current = false;
     try {
       const conv = await base44.agents.createConversation({
         agent_name: "learning_guide",
         metadata: { name: `Socratic Session`, plan_id: activePlan?.id }
       });
+      if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
+      setConversation(conv);
+      try {
+        unsubscribeRef.current = base44.agents.subscribeToConversation(conv.id, (data) => {
+          if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
+          setMessages((data?.messages || []).filter(
+            (message) => message.role !== "user" || !message.content?.startsWith("Context:"),
+          ));
+        });
+      } catch (subscriptionError) {
+        console.warn("Subscription failed:", subscriptionError);
+        setError("Live chat updates are unavailable. Start a new session to reconnect.");
+      }
 
       const contextMsg = activePlan
         ? `Context: The user is studying "${activePlan.program_name}". Current foundation: "${activePlan.current_foundation}". Day ${activePlan.current_day} of ${activePlan.total_duration}. Goals: min="${activePlan.minimum_goal}", sprint="${activePlan.sprint_goal}". Greet the user warmly, briefly explain your Socratic co-evolution philosophy (that both of you will grow together through dialogue — no upper limit), then ask what specific concept or difficulty from their studies they'd like to explore today.`
         : `Greet the user warmly. Briefly explain your Socratic co-evolution philosophy — that through structured dialogue, both the AI and user grow together with no upper limit. Ask what subject or difficulty they'd like to explore.`;
 
-      const updated = await base44.agents.addMessage(conv, { role: "user", content: contextMsg });
-      setConversation(updated);
-      setMessages((updated?.messages || []).filter(m => !(m.role === "user" && m.content?.startsWith("Context:"))));
-
-      unsubscribeRef.current = base44.agents.subscribeToConversation(updated.id, (data) => {
-        setMessages((data?.messages || []).filter(m => !(m.role === "user" && m.content?.startsWith("Context:"))));
-      });
+      await base44.agents.addMessage(conv, { role: "user", content: contextMsg });
     } catch (e) {
+      if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
       console.warn("Failed to initialize conversation:", e);
       setConversation(null);
       setMessages([]);
+      setError("The guide could not start. Start a new session to retry.");
     } finally {
-      setInitializing(false);
+      initializingRef.current = false;
+      if (mountedRef.current) setInitializing(false);
     }
   };
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      if (unsubscribeRef.current) unsubscribeRef.current();
+      mountedRef.current = false;
+      conversationEpochRef.current += 1;
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
     };
   }, []);
 
@@ -142,16 +167,23 @@ export default function SocraticChat() {
     setInput("");
     setSending(true);
     try {
-      const updated = await base44.agents.addMessage(conversation, { role: "user", content: text });
-      setConversation(updated);
-      setSending(false);
-      setTimeout(() => inputRef.current?.focus(), 100);
+      await base44.agents.addMessage(conversation, { role: "user", content: text });
     } catch (e) {
-      // Conversation no longer exists — reinitialize and re-send
-      setSending(false);
+      if (!mountedRef.current) return;
+      console.warn("Conversation stale, reinitializing:", e);
+      setInput(text);
+      setError("Your message was not sent. A new conversation was opened; please send it again.");
+      preserveStartErrorRef.current = true;
+      conversationEpochRef.current += 1;
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
       setConversation(null);
       setMessages([]);
-      await initConversation();
+    } finally {
+      if (mountedRef.current) setSending(false);
+    }
+    if (mountedRef.current) {
+      setTimeout(() => inputRef.current?.focus(), 100);
     }
   };
 
@@ -160,10 +192,13 @@ export default function SocraticChat() {
   };
 
   const resetChat = () => {
+    conversationEpochRef.current += 1;
+    unsubscribeRef.current?.();
+    unsubscribeRef.current = null;
     setConversation(null);
     setMessages([]);
-    setInitializing(true);
-    initConversation();
+    setError("");
+    preserveStartErrorRef.current = false;
   };
 
   return (
@@ -172,7 +207,7 @@ export default function SocraticChat() {
       <div className="bg-white border-b border-slate-100 px-4 py-3 flex items-center justify-between flex-shrink-0">
         <div className="flex items-center gap-3">
           <button
-            onClick={() => window.location.href = createPageUrl("Dashboard")}
+            onClick={() => navigateToPage("Dashboard")}
             className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors"
           >
             <ArrowLeft className="w-4 h-4 text-slate-500" />
@@ -208,7 +243,12 @@ export default function SocraticChat() {
         {/* Chat area */}
         <div className="flex-1 flex flex-col overflow-hidden">
           <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4">
-            {initializing ? (
+           {(error || plansError) && (
+             <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
+               {plansError ? "Your learning plan could not be loaded. Reload the page to retry." : error}
+             </div>
+           )}
+           {initializing || plansLoading ? (
               <div className="flex flex-col items-center justify-center h-64 gap-4">
                 <div className="w-14 h-14 bg-violet-100 rounded-2xl flex items-center justify-center">
                   <Sparkles className="w-7 h-7 text-violet-600" />

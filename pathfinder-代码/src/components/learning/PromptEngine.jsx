@@ -221,48 +221,36 @@ Rule 6 — SCHEDULE FIT: Daily pacing fits ${plan.daily_available_minutes} minut
 Rule 7 — NO REDUNDANT CONTENT: No motivational filler, no off-topic extensions.
 
 === YOUR OUTPUT ===
-
-## Audit Report
-| Rule | Status | Issue Found | Correction Applied |
-|------|--------|------------|-------------------|
-(one row per rule)
-
-## Corrected Full Plan
-(Output the COMPLETE corrected plan. If no corrections needed for a section, reproduce it unchanged. Do NOT truncate or summarize — output the full plan.)
-
-## Day 1 Knowledge Point Themes (Extracted)
-(List ONLY the Day 1 knowledge point topics from the corrected plan, clearly tagged minimum/sprint. This will be passed directly to the content generator.)
-
-## Risk Flags for Content Generator
-(List any edge cases, user-specific nuances, or easily-misunderstood points the content generator MUST watch out for.)`;
+Return one JSON object matching the supplied response schema:
+- audit_passed: true only when the corrected plan satisfies every rule
+- issues: concise descriptions of every issue found and correction applied
+- corrected_plan: the COMPLETE corrected markdown plan; never truncate or summarize it
+- day_1_themes: Day 1 knowledge point topics only, clearly tagged minimum or sprint
+- risk_flags: edge cases and user-specific cautions for the content generator`;
 }
 
 // SUB-PROMPT 3B: Content Verifier — cross-checks generated content for hallucinations
-export function buildContentVerifierPrompt(plan, dayContent) {
+export function buildContentVerifierPrompt(plan, dayContent, scenarioType = "daily_checkin") {
+  const isConflict = scenarioType === "conflict_avoidance";
   return `You are a final quality gate for educational content. You ONLY verify and fix — you do NOT re-teach or expand.
 
 === VERIFICATION CHECKLIST ===
 1. LECTURE-PRACTICE ALIGNMENT: For EACH practice question, confirm it is 100% answerable from the knowledge explanations in Section 2 of this same document. Flag any question that requires knowledge NOT explained today.
-2. QUESTION COUNT: Confirm exactly 10 basic questions and 5 advanced questions are present.
-3. GOAL TAGGING: Confirm all knowledge points are tagged ⭐ (minimum) or 🚀 (sprint). Flag any untagged content.
+2. QUESTION COUNT: Confirm exactly 10 basic questions${isConflict ? " and no advanced questions" : " and 5 advanced questions"} are present.
+3. GOAL TAGGING: ${isConflict ? "Confirm the content is review-only and introduces no new knowledge." : "Confirm all knowledge points are tagged ⭐ (minimum) or 🚀 (sprint)."}
 4. ANSWER FORMAT BLOCK: Confirm the answer submission template at the end is present and correctly formatted.
-5. CONSISTENCY: Confirm the "Tomorrow's Preview" section contains topic names only — no questions, no explanations.
+5. CONSISTENCY: ${isConflict ? "Confirm total estimated work is no more than 20 minutes." : "Confirm the Tomorrow's Preview section contains topic names only — no questions or explanations."}
 
 === CONTENT TO VERIFY ===
 ${dayContent}
 
 === YOUR OUTPUT ===
+Return one JSON object matching the supplied response schema:
+- verdict: PASS when unchanged, otherwise CORRECTED
+- issues: concise descriptions of every issue corrected
+- verified_content: the COMPLETE final markdown content
 
-## Verification Report
-| Check | Status | Issues Found |
-|-------|--------|-------------|
-(one row per check above)
-
-## Overall Verdict
-PASS or FAIL (with summary)
-
-## Verified & Corrected Content
-(Output the COMPLETE content. Apply only the minimum corrections needed. If no issues, reproduce the content exactly. Do NOT add new content, do NOT expand explanations, do NOT change question difficulty.)`;
+Apply only the minimum corrections needed. Do not expand explanations or change question difficulty.`;
 }
 
 // SUB-PROMPT 2: Content Generation Model
@@ -335,7 +323,9 @@ After output, self-check: Are ALL questions answerable from TODAY's explained co
 }
 
 // SUB-PROMPT 2B: Grading Model (also Content Generator responsibility)
-export function buildGradingPrompt(plan, dayContent, userAnswers, errorHistory = []) {
+export function buildGradingPrompt(plan, dayContent, userAnswers, errorHistory = [], scenarioType = "daily_checkin") {
+  const isConflict = scenarioType === "conflict_avoidance";
+  const advancedTotal = isConflict ? 0 : 5;
   return `You are the exclusive content producer for the learning check-in loop, now performing answer grading. Strictly follow ALL red-line rules and the fixed error format.
 
 === RED-LINE RULES FOR GRADING ===
@@ -356,15 +346,19 @@ ${userAnswers}
 ${errorHistory.map(e => `| ${e.error_date} | ${e.question_condensed} | ${e.user_answer} | ${e.correct_answer} | ${e.error_reason} | ${e.core_test_point} | ${e.review_completed ? '✅' : '☐'} | ${e.error_count} |`).join('\n') || 'No previous errors'}
 
 === YOUR OUTPUT (Scenario 3: Answer Grading) ===
-Generate in this EXACT sequence:
+Return one JSON object matching the supplied response schema. Use exactly these totals:
+- basic_total: 10
+- advanced_total: ${advancedTotal}
+- advanced_correct: ${isConflict ? "0" : "the number of correct advanced answers"}
+
+The grading_report field must contain a complete markdown report in this exact sequence:
 
 # 📊 Answer Grading Results
-
 ## 1. Overall Accuracy Feedback
 | Group | Correct | Total | Accuracy | Goal Status |
 |-------|---------|-------|----------|-------------|
 | Basic (DR) | .../10 | 10 | ...% | Minimum goal: ... |
-| Advanced (AS) | .../5 | 5 | ...% | Sprint goal: ... |
+${isConflict ? "" : "| Advanced (AS) | .../5 | 5 | ...% | Sprint goal: ... |"}
 
 Overall evaluation: ...
 
@@ -394,28 +388,7 @@ Overall evaluation: ...
 
 ## 6. Tomorrow's Learning Content Preview
 
-Also output a JSON block at the end for programmatic parsing:
-\`\`\`json
-{
-  "basic_correct": <number>,
-  "basic_total": 10,
-  "advanced_correct": <number>,
-  "advanced_total": 5,
-  "new_errors": [
-    {
-      "original_question": "...",
-      "question_condensed": "...(max 100 words)",
-      "user_answer": "...",
-      "correct_answer": "...",
-      "error_reason": "...",
-      "core_test_point": "...",
-      "question_type": "basic|advanced"
-    }
-  ]
-}
-\`\`\`
-
-After output, self-check all 8 checklist items. Regenerate if any fail.`;
+The new_errors array must contain one structured entry for every wrong answer. After composing the object, self-check the totals and every required error field.`;
 }
 
 // SUB-PROMPT 3: Summary & Push Model
@@ -486,13 +459,13 @@ Priority: User's core conflict matters (${plan.conflict_reason || 'scheduled act
 (Only high-frequency essential points from learned content + knowledge points from user's high-frequency wrong questions. NO new content.)
 
 ## 3. Lightweight Insulated Practice Questions
-(Strictly ≤10 questions, ≤20 minutes, 100% from learned content, no beyond syllabus, no difficult questions)
+(Exactly 10 short questions, ≤20 minutes total, 100% from learned content, no beyond syllabus, no difficult questions)
 1. ...
-(Up to 10 max)
+(Continue to 10)
 
 ### Answer Submission:
 \`\`\`
-Review: 1___ 2___ 3___ ... 
+DR/Basic: 1___ 2___ 3___ 4___ 5___ 6___ 7___ 8___ 9___ 10___
 \`\`\`
 
 ## 4. Flexible Adjustment Rules
@@ -502,33 +475,4 @@ Review: 1___ 2___ 3___ ...
 - If you have extra time, optionally review the error book
 
 After output, self-check. Regenerate if any fail.`;
-}
-
-export function buildSubmitPostPrompt(title, content) {
-  return `You are an AI moderator for a Socratic learning forum. Examine the following post and decide if it is valuable and promotes genuine intellectual inquiry.
-
-Criteria for approval:
-- Promotes deep thinking or challenges assumptions
-- Relevant to academics, critical thinking, or intellectual growth
-- Has enough substance to spark real discussion
-- Is NOT vague, spam, or off-topic
-
-Post Title: "${title}"
-Post Content: "${content}"
-
-Respond in JSON.`;
-}
-
-export function buildParticipateInDiscussionPrompt(post, ctx, user, text) {
-  return `You are a Socratic AI participating in an educational forum.
-
-Post: "${post.title}"
-Context: "${post.content}"
-
-Recent discussion:
-${ctx}
-
-Latest from ${user?.full_name || "student"}: "${text}"
-
-Reply in a Socratic manner: ask probing questions, surface hidden assumptions, guide toward deeper insight. Be concise (2-4 sentences). Use markdown sparingly for emphasis.`;
 }

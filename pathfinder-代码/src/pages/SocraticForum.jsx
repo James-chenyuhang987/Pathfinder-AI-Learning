@@ -93,7 +93,7 @@ export default function SocraticForum() {
               <ForumFeed posts={approvedPosts} isLoading={isLoading} user={user} onSelectPost={setSelectedPostId} />
             )}
             {tab === "submit" && (
-              <SubmitPost user={user} onSuccess={() => setTab("mine")} />
+              <SubmitPost onSuccess={() => setTab("mine")} />
             )}
             {tab === "mine" && (
               <ForumFeed posts={myPosts} isLoading={false} user={user} onSelectPost={setSelectedPostId} showStatus={true} />

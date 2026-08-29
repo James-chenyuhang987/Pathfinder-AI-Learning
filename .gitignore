@@ -1,0 +1,6 @@
+pathfinder-代码/node_modules/
+pathfinder-代码/dist/
+pathfinder-代码/.env
+pathfinder-代码/.env.*
+!pathfinder-代码/.env.example
+supabase/.temp/

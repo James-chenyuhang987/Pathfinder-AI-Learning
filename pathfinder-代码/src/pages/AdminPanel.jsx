@@ -1,11 +1,12 @@
-import React, { useState } from "react";
+import React from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
-import { createPageUrl } from "@/utils";
-import { ArrowLeft, Users, BookOpen, Zap, Calendar, Trophy, Copy, CheckCircle } from "lucide-react";
+import { navigateToPage } from "@/utils";
+import { ArrowLeft, Users, BookOpen, Zap, Trophy, Copy, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useAuth } from "@/lib/AuthContext";
 
 function CopyId({ id }) {
   const [copied, setCopied] = React.useState(false);
@@ -23,23 +24,47 @@ function CopyId({ id }) {
 }
 
 export default function AdminPanel() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+
   const { data: plans, isLoading } = useQuery({
     queryKey: ['all-plans'],
     queryFn: () => base44.entities.LearningPlan.list('-created_date', 200),
-    initialData: []
+    initialData: [],
+    enabled: isAdmin,
   });
 
   const { data: records } = useQuery({
     queryKey: ['all-records'],
     queryFn: () => base44.entities.CheckInRecord.list('-created_date', 500),
-    initialData: []
+    initialData: [],
+    enabled: isAdmin,
   });
 
   const { data: convList } = useQuery({
     queryKey: ['all-conversations'],
-    queryFn: () => base44.agents.listConversations({ agent_name: "learning_guide" }),
-    initialData: []
+    queryFn: () => base44.agents.listConversations({
+      q: { agent_name: "learning_guide" },
+      sort: "-created_date",
+      limit: 200,
+    }),
+    initialData: [],
+    enabled: isAdmin,
   });
+
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-sm text-center bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
+          <Users className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+          <h1 className="text-xl font-bold text-slate-800">Admin access required</h1>
+          <p className="text-sm text-slate-500 mt-2">
+            This page is restricted to system administrators.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Group plans by user (created_by)
   const userMap = {};
@@ -61,7 +86,7 @@ export default function AdminPanel() {
   // Group conversations by user
   const convByUser = {};
   (Array.isArray(convList) ? convList : []).forEach(conv => {
-    const user = conv.created_by || "unknown";
+    const user = conv.created_by_id || "unknown";
     if (!convByUser[user]) convByUser[user] = [];
     convByUser[user].push(conv);
   });
@@ -71,7 +96,7 @@ export default function AdminPanel() {
       <div className="max-w-5xl mx-auto">
         {/* Header */}
         <div className="flex items-center gap-4 mb-6">
-          <Button variant="ghost" onClick={() => window.location.href = createPageUrl("Dashboard")} className="text-slate-500 gap-2">
+          <Button variant="ghost" onClick={() => navigateToPage("Dashboard")} className="text-slate-500 gap-2">
             <ArrowLeft className="w-4 h-4" /> Back
           </Button>
           <div>
@@ -194,7 +219,7 @@ export default function AdminPanel() {
                     <div>
                       <p className="text-sm font-medium text-slate-700">{conv.metadata?.name || "Untitled Session"}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <p className="text-xs text-slate-400">{conv.created_by || "unknown"}</p>
+                        <p className="text-xs text-slate-400">{conv.created_by_id || "unknown"}</p>
                         <CopyId id={conv.id} />
                       </div>
                     </div>

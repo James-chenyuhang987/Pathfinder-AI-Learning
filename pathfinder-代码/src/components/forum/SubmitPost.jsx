@@ -1,59 +1,41 @@
 import React, { useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQueryClient } from "@tanstack/react-query";
-import { buildSubmitPostPrompt } from "../learning/PromptEngine";
+import {
+  parseModerationResponse,
+} from "@/lib/llm-responses";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Bot, Zap, CheckCircle, XCircle, Loader2, Sparkles } from "lucide-react";
 
-export default function SubmitPost({ user, onSuccess }) {
+export default function SubmitPost({ onSuccess }) {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [phase, setPhase] = useState("idle"); // idle | examining | approved | rejected
   const [aiResult, setAiResult] = useState(null);
+  const [error, setError] = useState("");
   const qc = useQueryClient();
 
   const examine = async () => {
     if (!title.trim() || !content.trim()) return;
     setPhase("examining");
+    setError("");
 
-    const result = await base44.integrations.Core.InvokeLLM({
-      prompt: buildSubmitPostPrompt(title, content),
-      response_json_schema: {
-        type: "object",
-        properties: {
-          approved: { type: "boolean" },
-          reason: { type: "string" },
-          xp_reward: { type: "number" },
-          tags: { type: "array", items: { type: "string" } },
-          improved_title: { type: "string" }
-        }
-      },
-      model: "claude_sonnet_4_6"
-    });
-
-    setAiResult(result);
-
-    const postData = {
-      title: result.approved ? (result.improved_title || title) : title,
-      content,
-      author_email: user?.email || "anonymous",
-      author_name: user?.full_name || user?.email?.split("@")[0] || "Anonymous",
-      source: "user_direct",
-      ai_approved: result.approved,
-      ai_review_note: result.reason,
-      status: result.approved ? "approved" : "rejected",
-      tags: result.tags || [],
-      xp_reward: result.approved ? (result.xp_reward || 50) : 0,
-      upvotes: 0,
-      upvoted_by: []
-    };
-
-    await base44.entities.ForumPost.create(postData);
-    qc.invalidateQueries({ queryKey: ["forum_posts_approved"] });
-    qc.invalidateQueries({ queryKey: ["forum_posts_mine"] });
-    setPhase(result.approved ? "approved" : "rejected");
+    try {
+      const response = await base44.operations.moderateForumPost(title, content);
+      const result = parseModerationResponse(response.moderation);
+      setAiResult(result);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["forum_posts_approved"] }),
+        qc.invalidateQueries({ queryKey: ["forum_posts_mine"] }),
+      ]);
+      setPhase(result.approved ? "approved" : "rejected");
+    } catch (submissionError) {
+      console.error("Failed to review or save forum post:", submissionError);
+      setError("We could not review and save your post. Your draft is safe; please retry.");
+      setPhase("idle");
+    }
   };
 
   if (phase === "approved") {
@@ -117,6 +99,11 @@ export default function SubmitPost({ user, onSuccess }) {
       </div>
 
       <div className="space-y-4">
+        {error && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+            {error}
+          </div>
+        )}
         <div>
           <label className="text-sm font-semibold text-slate-300 mb-2 block">Your Question or Insight</label>
           <Input

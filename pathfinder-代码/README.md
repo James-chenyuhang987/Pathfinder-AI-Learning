@@ -1,39 +1,61 @@
-**Welcome to your Base44 project** 
+# Pathfinder web application
 
-**About**
+React/Vite frontend for Pathfinder. Authentication, persistence, realtime chat,
+forum operations, and AI requests are backed by Supabase.
 
-View and Edit  your app on [Base44.com](http://Base44.com) 
+## Local development
 
-This project contains everything you need to run your app locally.
+1. Copy `.env.example` to `.env.local`.
+2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+3. Run `npm install`.
+4. Run `npm run dev`.
 
-**Edit the code in your local development environment**
+The anon/publishable key is intentionally public and is protected by database Row
+Level Security. Never put `SUPABASE_SERVICE_ROLE_KEY` or an AI provider key in a
+`VITE_` variable.
 
-Any change pushed to the repo will also be reflected in the Base44 Builder.
+## Supabase backend
 
-**Prerequisites:** 
+The repository-level `supabase/` directory contains the database migration and
+the `ai` Edge Function.
 
-1. Clone the repository using the project's Git URL 
-2. Navigate to the project directory
-3. Install dependencies: `npm install`
-4. Create an `.env.local` file and set the right environment variables
-
+```bash
+supabase link --project-ref YOUR_PROJECT_REF
+supabase db push
+supabase secrets set \
+  AI_API_KEY=YOUR_KEY \
+  AI_BASE_URL=https://api.openai.com/v1 \
+  AI_MODEL=gpt-4o-mini \
+  ALLOWED_ORIGINS=https://james-chenyuhang987.github.io
+supabase functions deploy ai
 ```
-VITE_BASE44_APP_ID=your_app_id
-VITE_BASE44_APP_BASE_URL=your_backend_url
 
-e.g.
-VITE_BASE44_APP_ID=cbef744a8545c389ef439ea6
-VITE_BASE44_APP_BASE_URL=https://my-to-do-list-81bfaad7.base44.app
+`AI_BASE_URL` may point to another OpenAI-compatible Chat Completions endpoint.
+Set `AI_JSON_SCHEMA_MODE=enabled` only when that provider supports OpenAI's strict
+JSON Schema response format.
+
+In Supabase Auth URL Configuration, set the site URL and allowed redirect URL to:
+
+```text
+https://james-chenyuhang987.github.io/Pathfinder-AI-Learning/
 ```
 
-Run the app: `npm run dev`
+Magic-link email authentication must be enabled. Promote administrators only
+through a trusted SQL/service-role operation:
 
-**Publish your changes**
+```sql
+update public.profiles set role = 'admin' where email = 'admin@example.com';
+```
 
-Open [Base44.com](http://Base44.com) and click on Publish.
+## GitHub Pages
 
-**Docs & Support**
+Add these public values as GitHub Actions repository variables:
 
-Documentation: [https://docs.base44.com/Integrations/Using-GitHub](https://docs.base44.com/Integrations/Using-GitHub)
+```text
+VITE_SUPABASE_URL
+VITE_SUPABASE_ANON_KEY
+```
 
-Support: [https://app.base44.com/support](https://app.base44.com/support)
+Enable GitHub Pages with **GitHub Actions** as its source. Pushes to `main`
+automatically run `.github/workflows/deploy-pages.yml`. Hash-based routing keeps
+deep links working under the repository subpath.

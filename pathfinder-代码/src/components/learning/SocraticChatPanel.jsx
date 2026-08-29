@@ -3,7 +3,7 @@ import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { MessageCircle, X, Maximize2, Send, Loader2, Sparkles, RotateCcw } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { createPageUrl } from "@/utils";
+import { navigateToPage } from "@/utils";
 
 function MessageBubble({ message }) {
   const isUser = message.role === "user";
@@ -50,8 +50,14 @@ export default function SocraticChatPanel({ activePlan }) {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [initializing, setInitializing] = useState(false);
+  const [error, setError] = useState("");
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+  const unsubscribeRef = useRef(null);
+  const initializingRef = useRef(false);
+  const preserveStartErrorRef = useRef(false);
+  const mountedRef = useRef(true);
+  const conversationEpochRef = useRef(0);
 
   useEffect(() => {
     if (messages.length > 0) {
@@ -62,11 +68,39 @@ export default function SocraticChatPanel({ activePlan }) {
   useEffect(() => {
     if (open && !conversation) {
       startConversation();
+    } else if (open && conversation && !unsubscribeRef.current) {
+      try {
+        unsubscribeRef.current = base44.agents.subscribeToConversation(conversation.id, (data) => {
+          setMessages((data?.messages || []).filter(
+            (message) => message.role !== "user" || !message.content?.startsWith("Context:"),
+          ));
+        });
+      } catch (subscriptionError) {
+        console.warn("Subscription failed:", subscriptionError);
+        setError("Live chat updates are unavailable. Reset the conversation to reconnect.");
+      }
     }
-  }, [open]);
+  }, [open, conversation]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      conversationEpochRef.current += 1;
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
+    };
+  }, []);
 
   const startConversation = async () => {
+    if (initializingRef.current) return;
+    initializingRef.current = true;
+    const epoch = ++conversationEpochRef.current;
     setInitializing(true);
+    if (!preserveStartErrorRef.current) setError("");
+    preserveStartErrorRef.current = false;
+    unsubscribeRef.current?.();
+    unsubscribeRef.current = null;
     try {
       const conv = await base44.agents.createConversation({
         agent_name: "learning_guide",
@@ -75,35 +109,38 @@ export default function SocraticChatPanel({ activePlan }) {
           plan_id: activePlan?.id,
         }
       });
+      if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
       setConversation(conv);
+      try {
+        unsubscribeRef.current = base44.agents.subscribeToConversation(conv.id, (data) => {
+          if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
+          setMessages((data?.messages || []).filter(
+            (message) => message.role !== "user" || !message.content?.startsWith("Context:"),
+          ));
+        });
+      } catch (subscriptionError) {
+        console.warn("Subscription failed:", subscriptionError);
+        setError("Live chat updates are unavailable. Reset the conversation to reconnect.");
+      }
 
       // Send context-priming first message
       const contextMsg = activePlan
         ? `Context: The user is studying "${activePlan.program_name}". Their current foundation: "${activePlan.current_foundation}". They are on Day ${activePlan.current_day} of a ${activePlan.total_duration} plan. Their minimum goal: "${activePlan.minimum_goal}". Greet the user warmly, briefly explain your Socratic co-evolution approach (that you'll grow together with them), then ask what specific concept or difficulty they'd like to explore today.`
         : `Greet the user warmly. Briefly explain your Socratic co-evolution approach, then ask what subject or difficulty they'd like to explore.`;
 
-      const updated = await base44.agents.addMessage(conv, {
+      await base44.agents.addMessage(conv, {
         role: "user",
         content: contextMsg,
       });
-
-      setConversation(updated);
-      setMessages((updated?.messages || []).filter(m => m.role !== "user" || !m.content?.startsWith("Context:")));
-
-      try {
-        const unsubscribe = base44.agents.subscribeToConversation(updated.id, (data) => {
-          setMessages((data?.messages || []).filter(m => m.role !== "user" || !m.content?.startsWith("Context:")));
-        });
-        return () => unsubscribe();
-      } catch (e) {
-        console.warn("Subscription failed:", e);
-      }
     } catch (e) {
+      if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
       console.warn("Failed to start conversation, resetting:", e);
       setConversation(null);
       setMessages([]);
+      setError("The guide could not start. Reset the conversation to retry.");
     } finally {
-      setInitializing(false);
+      initializingRef.current = false;
+      if (mountedRef.current) setInitializing(false);
     }
   };
 
@@ -113,29 +150,46 @@ export default function SocraticChatPanel({ activePlan }) {
     setInput("");
     setSending(true);
     try {
-      const updated = await base44.agents.addMessage(conversation, {
+      await base44.agents.addMessage(conversation, {
         role: "user",
         content: text,
       });
-      setConversation(updated);
     } catch (e) {
-      // Conversation no longer exists — reinitialize
+      if (!mountedRef.current) return;
       console.warn("Conversation stale, reinitializing:", e);
+      setInput(text);
+      setError("Your message was not sent. A new conversation was opened; please send it again.");
+      conversationEpochRef.current += 1;
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
+      preserveStartErrorRef.current = true;
       setConversation(null);
       setMessages([]);
-      setSending(false);
-      await startConversation();
-      return;
+    } finally {
+      if (mountedRef.current) setSending(false);
     }
-    setSending(false);
-    setTimeout(() => inputRef.current?.focus(), 100);
+    if (mountedRef.current) {
+      setTimeout(() => inputRef.current?.focus(), 100);
+    }
   };
 
   const resetChat = async () => {
+    conversationEpochRef.current += 1;
+    unsubscribeRef.current?.();
+    unsubscribeRef.current = null;
     setConversation(null);
     setMessages([]);
+    setError("");
+    preserveStartErrorRef.current = false;
     setOpen(false);
     setTimeout(() => setOpen(true), 100);
+  };
+
+  const closeChat = () => {
+    conversationEpochRef.current += 1;
+    unsubscribeRef.current?.();
+    unsubscribeRef.current = null;
+    setOpen(false);
   };
 
   const handleKey = (e) => {
@@ -180,14 +234,14 @@ export default function SocraticChatPanel({ activePlan }) {
                 <RotateCcw className="w-3.5 h-3.5 text-white" />
               </button>
               <button
-                onClick={() => window.location.href = createPageUrl("SocraticChat")}
+                onClick={() => navigateToPage("SocraticChat")}
                 className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
                 title="Open full screen"
               >
                 <Maximize2 className="w-3.5 h-3.5 text-white" />
               </button>
               <button
-                onClick={() => setOpen(false)}
+                onClick={closeChat}
                 className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
               >
                 <X className="w-3.5 h-3.5 text-white" />
@@ -197,6 +251,11 @@ export default function SocraticChatPanel({ activePlan }) {
 
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
+            {error && (
+              <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">
+                {error}
+              </div>
+            )}
             {(initializing || messages.length === 0) && !initializing ? (
               <div className="text-center text-slate-400 text-xs pt-8">Starting conversation...</div>
             ) : initializing ? (

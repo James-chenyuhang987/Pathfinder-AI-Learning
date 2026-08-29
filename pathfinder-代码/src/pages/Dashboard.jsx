@@ -1,7 +1,7 @@
 import React from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
-import { createPageUrl } from "@/utils";
+import { navigateToPage } from "@/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,15 +9,20 @@ import { Loader2, BookOpen, Calendar, Target, ArrowRight, Plus, BarChart3, BookM
 import ProgressStats from "../components/learning/ProgressStats";
 import SocraticChatPanel from "../components/learning/SocraticChatPanel";
 import DailyReminder from "../components/DailyReminder";
+import {
+  ACTIVE_PLANS_QUERY_KEY,
+  fetchActivePlans,
+  selectActivePlan,
+} from "@/lib/learning-plans";
 
 export default function Dashboard() {
   const { data: plans, isLoading: plansLoading } = useQuery({
-    queryKey: ['plans'],
-    queryFn: () => base44.entities.LearningPlan.list('-created_date', 10),
+    queryKey: ACTIVE_PLANS_QUERY_KEY,
+    queryFn: () => fetchActivePlans(),
     initialData: []
   });
 
-  const activePlan = plans.find(p => p.status === 'active');
+  const activePlan = selectActivePlan(plans);
 
   const { data: records } = useQuery({
     queryKey: ['records', activePlan?.id],
@@ -51,7 +56,7 @@ export default function Dashboard() {
           <h2 className="text-2xl font-bold text-slate-800 mb-2">No Active Learning Plan</h2>
           <p className="text-slate-500 mb-6">Set up your first learning plan to get started</p>
           <Button
-            onClick={() => window.location.href = createPageUrl("Setup")}
+            onClick={() => navigateToPage("Setup")}
             className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
           >
             <Plus className="w-4 h-4" /> Create Learning Plan
@@ -99,7 +104,7 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card
             className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow"
-            onClick={() => window.location.href = createPageUrl("DailyCheckIn")}
+            onClick={() => navigateToPage("DailyCheckIn")}
           >
             <CardContent className="p-6 flex items-center gap-4">
               <div className="w-12 h-12 bg-emerald-50 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -120,7 +125,7 @@ export default function Dashboard() {
 
           <Card
             className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow"
-            onClick={() => window.location.href = createPageUrl("ErrorBook")}
+            onClick={() => navigateToPage("ErrorBook")}
           >
             <CardContent className="p-6 flex items-center gap-4">
               <div className="w-12 h-12 bg-red-50 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -136,7 +141,7 @@ export default function Dashboard() {
 
           <Card
             className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow"
-            onClick={() => window.location.href = createPageUrl("PlanView")}
+            onClick={() => navigateToPage("PlanView")}
           >
             <CardContent className="p-6 flex items-center gap-4">
               <div className="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -155,7 +160,7 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Card
             className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow bg-gradient-to-r from-slate-900 to-slate-800 text-white"
-            onClick={() => window.location.href = createPageUrl("SocraticForum")}
+            onClick={() => navigateToPage("SocraticForum")}
           >
             <CardContent className="p-5 flex items-center gap-4">
               <div className="w-12 h-12 bg-violet-500/20 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -170,7 +175,7 @@ export default function Dashboard() {
           </Card>
           <Card
             className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow bg-gradient-to-r from-slate-900 to-slate-800 text-white"
-            onClick={() => window.location.href = createPageUrl("KnowledgeGraph")}
+            onClick={() => navigateToPage("KnowledgeGraph")}
           >
             <CardContent className="p-5 flex items-center gap-4">
               <div className="w-12 h-12 bg-cyan-500/20 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -188,7 +193,7 @@ export default function Dashboard() {
         {/* Socratic Guide Banner */}
         <Card
           className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow bg-gradient-to-r from-violet-50 to-purple-50 border border-violet-100"
-          onClick={() => window.location.href = createPageUrl("SocraticChat")}
+          onClick={() => navigateToPage("SocraticChat")}
         >
           <CardContent className="p-5 flex items-center gap-4">
             <div className="w-12 h-12 bg-violet-100 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -268,7 +273,7 @@ export default function Dashboard() {
                     className="flex items-center justify-between py-2 px-3 rounded-lg hover:bg-slate-50 cursor-pointer"
                     onClick={() => {
                       const params = new URLSearchParams({ record_id: rec.id });
-                      window.location.href = createPageUrl("DailyCheckIn") + "?" + params.toString();
+                      navigateToPage("DailyCheckIn", params);
                     }}
                   >
                     <div className="flex items-center gap-3">
