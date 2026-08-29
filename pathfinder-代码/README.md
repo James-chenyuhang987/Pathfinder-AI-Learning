@@ -26,7 +26,7 @@ supabase secrets set \
   AI_API_KEY=YOUR_KEY \
   AI_BASE_URL=https://api.openai.com/v1 \
   AI_MODEL=gpt-4o-mini \
-  ALLOWED_ORIGINS=https://james-chenyuhang987.github.io
+  ALLOWED_ORIGINS=https://pathfinder-ai-learning.pages.dev
 supabase functions deploy ai
 ```
 
@@ -38,7 +38,7 @@ structured responses.
 In Supabase Auth URL Configuration, set the site URL and allowed redirect URL to:
 
 ```text
-https://james-chenyuhang987.github.io/Pathfinder-AI-Learning/
+https://pathfinder-ai-learning.pages.dev/
 ```
 
 Magic-link email authentication must be enabled. Promote administrators only
@@ -48,15 +48,18 @@ through a trusted SQL/service-role operation:
 update public.profiles set role = 'admin' where email = 'admin@example.com';
 ```
 
-## GitHub Pages
+## Cloudflare Pages
 
 Add these public values as GitHub Actions repository variables:
 
 ```text
 VITE_SUPABASE_URL
 VITE_SUPABASE_ANON_KEY
+CLOUDFLARE_ACCOUNT_ID
 ```
 
-Enable GitHub Pages with **GitHub Actions** as its source. Pushes to `main`
-automatically run `.github/workflows/deploy-pages.yml`. Hash-based routing keeps
-deep links working under the repository subpath.
+Create a Cloudflare API token with **Account / Cloudflare Pages / Edit**
+permission and add it as the `CLOUDFLARE_API_TOKEN` GitHub Actions repository
+secret. Pushes to `main` automatically run
+`.github/workflows/deploy-cloudflare.yml`. Hash-based routing keeps deep links
+working without server-side route rewrites.
