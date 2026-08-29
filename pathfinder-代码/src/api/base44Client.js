@@ -349,7 +349,7 @@ export const base44 = {
       return currentProfile();
     },
     async signInWithOtp(email) {
-      const redirectTo = `${window.location.origin}${window.location.pathname}`;
+      const redirectTo = `${window.location.origin}${window.location.pathname}#/Dashboard`;
       unwrap(await supabase.auth.signInWithOtp({
         email,
         options: { emailRedirectTo: redirectTo },
