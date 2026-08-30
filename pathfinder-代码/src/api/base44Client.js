@@ -355,6 +355,16 @@ export const base44 = {
         options: { emailRedirectTo: redirectTo },
       }));
     },
+    async signInWithGitHub() {
+      const redirectTo = `${window.location.origin}${window.location.pathname}#/Dashboard`;
+      unwrap(await supabase.auth.signInWithOAuth({
+        provider: "github",
+        options: {
+          redirectTo,
+          scopes: "read:user user:email",
+        },
+      }));
+    },
     async logout() {
       const { error } = await supabase.auth.signOut();
       if (error) throw error;

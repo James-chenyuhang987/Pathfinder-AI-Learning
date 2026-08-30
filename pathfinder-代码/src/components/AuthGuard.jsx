@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
-import { AlertCircle, BookOpen, Loader2, GraduationCap, Users, Copy, CheckCircle, Hash, Mail } from "lucide-react";
+import { AlertCircle, BookOpen, Loader2, GraduationCap, Users, Copy, CheckCircle, Github, Hash, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/AuthContext";
@@ -42,6 +42,13 @@ function isExpiredLinkError(error) {
   return code === "otp_expired" || code.includes("expired");
 }
 
+function isOAuthRedirectError(error) {
+  const code = String(error?.code || "").toLowerCase();
+  return code === "access_denied"
+    || code.includes("oauth")
+    || code.includes("provider");
+}
+
 function generateClassCode() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const bytes = new Uint8Array(6);
@@ -62,6 +69,7 @@ export default function AuthGuard({ children }) {
   const [email, setEmail] = useState("");
   const [signInSent, setSignInSent] = useState(false);
   const [signInError, setSignInError] = useState("");
+  const [githubSignInPending, setGitHubSignInPending] = useState(false);
   const [redirectError, setRedirectError] = useState(() => consumeAuthRedirectError());
   const [cooldownUntil, setCooldownUntil] = useState(() => readMagicLinkCooldown());
   const [clock, setClock] = useState(() => Date.now());
@@ -69,6 +77,7 @@ export default function AuthGuard({ children }) {
     user,
     isAuthenticated,
     isLoadingAuth,
+    signInWithGitHub,
     signInWithMagicLink,
     refreshUser,
   } = useAuth();
@@ -152,7 +161,7 @@ export default function AuthGuard({ children }) {
 
   const handleSignIn = async (event) => {
     event?.preventDefault();
-    if (!email.trim() || saving || cooldownSeconds > 0) return;
+    if (!email.trim() || saving || githubSignInPending || cooldownSeconds > 0) return;
 
     setSaving(true);
     setSignInError("");
@@ -173,6 +182,21 @@ export default function AuthGuard({ children }) {
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleGitHubSignIn = async () => {
+    if (saving || githubSignInPending) return;
+
+    setGitHubSignInPending(true);
+    setSignInError("");
+    setRedirectError(null);
+    try {
+      await signInWithGitHub();
+    } catch (error) {
+      console.error("Failed to start GitHub sign-in:", error);
+      setSignInError(t("auth.githubSignInFailed"));
+      setGitHubSignInPending(false);
     }
   };
 
@@ -214,10 +238,32 @@ export default function AuthGuard({ children }) {
             <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-left text-xs text-red-700">
               <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
               <span>
-                {signInError || t(isExpiredLinkError(redirectError) ? "auth.linkExpired" : "auth.linkInvalid")}
+                {signInError || t(
+                  isExpiredLinkError(redirectError)
+                    ? "auth.linkExpired"
+                    : isOAuthRedirectError(redirectError)
+                      ? "auth.githubSignInFailed"
+                      : "auth.linkInvalid",
+                )}
               </span>
             </div>
           )}
+          <Button
+            type="button"
+            onClick={() => void handleGitHubSignIn()}
+            disabled={saving || githubSignInPending}
+            variant="outline"
+            className="mb-4 h-11 w-full border-slate-300 bg-white font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            {githubSignInPending
+              ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("auth.signingInWithGitHub")}</>
+              : <><Github className="mr-2 h-4 w-4" />{t("auth.continueWithGitHub")}</>}
+          </Button>
+          <div className="mb-4 flex items-center gap-3 text-xs text-slate-400">
+            <span className="h-px flex-1 bg-slate-200" />
+            <span>{t("auth.orUseEmail")}</span>
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
           {signInSent ? (
             <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
               <CheckCircle className="mx-auto h-6 w-6 text-emerald-600" />
@@ -263,12 +309,13 @@ export default function AuthGuard({ children }) {
                   }}
                   placeholder={t("auth.emailPlaceholder")}
                   className="h-11 pl-10"
+                  disabled={githubSignInPending}
                   required
                 />
               </div>
               <Button
                 type="submit"
-                disabled={!email.trim() || saving || cooldownSeconds > 0}
+                disabled={!email.trim() || saving || githubSignInPending || cooldownSeconds > 0}
                 className="w-full bg-slate-800 hover:bg-slate-700 text-white h-11 font-semibold"
               >
                 {saving
