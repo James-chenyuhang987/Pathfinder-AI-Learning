@@ -65,6 +65,11 @@ export const AuthProvider = ({ children }) => {
     await base44.auth.signInWithOtp(email);
   };
 
+  const signInWithGitHub = async () => {
+    setAuthError(null);
+    await base44.auth.signInWithGitHub();
+  };
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -74,6 +79,7 @@ export const AuthProvider = ({ children }) => {
       authError,
       appPublicSettings: null,
       logout,
+      signInWithGitHub,
       signInWithMagicLink,
       checkAppState: checkUserAuth,
       refreshUser: checkUserAuth,
