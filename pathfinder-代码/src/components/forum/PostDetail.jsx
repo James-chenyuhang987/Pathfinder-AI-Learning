@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ArrowLeft, Bot, ThumbsUp, Send, Loader2, Zap, MessageCircle } from "lucide-react";
 import MarkdownContent from "@/components/ui/markdown-content";
 import { useLanguage } from "@/lib/LanguageContext";
+import { navigateToPage } from "@/utils";
 
 function Comment({ comment, user, onUpvote }) {
   const { formatRelativeTime, t } = useLanguage();
@@ -21,9 +22,17 @@ function Comment({ comment, user, onUpvote }) {
       </div>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-1">
-          <span className="text-sm font-semibold text-white">
-            {comment.is_ai ? t("forum.aiName") : (comment.author_name || t("forum.anonymous"))}
-          </span>
+          {comment.is_ai ? (
+            <span className="text-sm font-semibold text-white">{t("forum.aiName")}</span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigateToPage("PublicProfile", new URLSearchParams({ user: comment.owner_id }))}
+              className="text-sm font-semibold text-white transition-colors hover:text-violet-300"
+            >
+              {comment.author_name || t("forum.anonymous")}
+            </button>
+          )}
           {comment.is_ai && (
             <span className="text-xs bg-violet-500/20 text-violet-300 px-2 py-0.5 rounded-full">{t("forum.aiGuide")}</span>
           )}
@@ -187,7 +196,13 @@ export default function PostDetail({ postId, user, onBack }) {
           )}
 
           <div className="flex items-center justify-between pt-4 border-t border-slate-700/50">
-            <span className="text-sm text-slate-400">{post.author_name || t("forum.anonymous")}</span>
+            <button
+              type="button"
+              onClick={() => navigateToPage("PublicProfile", new URLSearchParams({ user: post.owner_id }))}
+              className="text-sm text-slate-400 transition-colors hover:text-violet-300"
+            >
+              {post.author_name || t("forum.anonymous")}
+            </button>
             <button
               onClick={handleUpvotePost}
               className={`flex items-center gap-2 px-3 py-1.5 rounded-lg transition-all text-sm ${

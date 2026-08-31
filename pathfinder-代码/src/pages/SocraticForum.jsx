@@ -23,9 +23,9 @@ export default function SocraticForum() {
   });
 
   const { data: myPosts = [] } = useQuery({
-    queryKey: ["forum_posts_mine", user?.email],
-    queryFn: () => base44.entities.ForumPost.filter({ author_email: user.email }, "-created_date", 20),
-    enabled: !!user?.email,
+    queryKey: ["forum_posts_mine", user?.id],
+    queryFn: () => base44.entities.ForumPost.filter({ owner_id: user.id }, "-created_date", 20),
+    enabled: !!user?.id,
   });
 
   if (selectedPostId) {
