@@ -54,7 +54,7 @@ function LayoutInner({ children, currentPageName }) {
   const appRole = user?.app_role || "student";
   const sysRole = user?.role;
 
-  if (currentPageName === "Setup" || currentPageName === "SocraticChat") {
+  if (currentPageName === "Setup") {
     return (
       <>
         {children}
