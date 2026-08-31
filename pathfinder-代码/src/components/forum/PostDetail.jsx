@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ArrowLeft, Bot, ThumbsUp, Send, Loader2, Zap, MessageCircle } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import MarkdownContent from "@/components/ui/markdown-content";
 import { useLanguage } from "@/lib/LanguageContext";
 
 function Comment({ comment, user, onUpvote }) {
@@ -32,7 +32,7 @@ function Comment({ comment, user, onUpvote }) {
           </span>
         </div>
         <div className="text-slate-300 text-sm leading-relaxed prose prose-invert prose-sm max-w-none">
-          <ReactMarkdown>{comment.content}</ReactMarkdown>
+          <MarkdownContent>{comment.content}</MarkdownContent>
         </div>
         <button
           onClick={() => onUpvote(comment)}
@@ -175,7 +175,7 @@ export default function PostDetail({ postId, user, onBack }) {
           </div>
 
           <div className="text-slate-300 leading-relaxed mb-4 prose prose-invert prose-sm max-w-none">
-            <ReactMarkdown>{post.content}</ReactMarkdown>
+            <MarkdownContent>{post.content}</MarkdownContent>
           </div>
 
           {tags.length > 0 && (

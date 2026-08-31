@@ -50,7 +50,7 @@ export default function DailyReminder() {
     const perm = await Notification.requestPermission();
     if (perm === "granted") {
       setNotifEnabled(true);
-      new Notification("LearnAgent", {
+      new Notification("Pathfinder", {
         body: `${t("reminder.title")} ${t("reminder.description")}`,
       });
     }

@@ -221,7 +221,7 @@ export default function AuthGuard({ children }) {
           <div className="w-14 h-14 bg-gradient-to-br from-amber-400 to-orange-500 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-md">
             <BookOpen className="w-7 h-7 text-white" />
           </div>
-          <h1 className="text-2xl font-bold text-slate-800 mb-1">LearnAgent</h1>
+          <h1 className="text-2xl font-bold text-slate-800 mb-1">Pathfinder</h1>
           <p className="text-slate-500 text-sm mb-3">{t("auth.tagline")}</p>
           <div className="flex flex-col gap-2 mb-6 text-left text-xs bg-slate-50 rounded-xl p-4 border border-slate-100">
             <p className="font-semibold text-slate-600 mb-1">{t("auth.twoWays")}</p>

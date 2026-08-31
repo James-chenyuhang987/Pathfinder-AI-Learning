@@ -1,5 +1,5 @@
 import React from "react";
-import ReactMarkdown from "react-markdown";
+import MarkdownContent from "@/components/ui/markdown-content";
 
 export default function ContentDisplay({ content, title = null }) {
   if (!content) return null;
@@ -7,7 +7,7 @@ export default function ContentDisplay({ content, title = null }) {
   return (
     <div className="prose prose-slate max-w-none">
       {title && <h1 className="text-2xl font-bold text-slate-800 mb-6 border-b pb-4">{title}</h1>}
-      <ReactMarkdown
+      <MarkdownContent
         components={{
           h1: ({ children }) => <h1 className="text-2xl font-bold text-slate-800 mt-8 mb-4 border-b border-slate-200 pb-2">{children}</h1>,
           h2: ({ children }) => <h2 className="text-xl font-semibold text-slate-700 mt-6 mb-3">{children}</h2>,
@@ -46,7 +46,7 @@ export default function ContentDisplay({ content, title = null }) {
         }}
       >
         {content}
-      </ReactMarkdown>
+      </MarkdownContent>
     </div>
   );
 }

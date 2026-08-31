@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
 import { MessageCircle, X, Maximize2, Send, Loader2, Sparkles, RotateCcw } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import MarkdownContent from "@/components/ui/markdown-content";
 import { navigateToPage } from "@/utils";
 import { useLanguage } from "@/lib/LanguageContext";
 
@@ -23,7 +23,7 @@ function MessageBubble({ message }) {
         {isUser ? (
           <p>{message.content}</p>
         ) : (
-          <ReactMarkdown
+          <MarkdownContent
             className="prose prose-sm max-w-none [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 prose-p:my-1 prose-ul:my-1 prose-li:my-0"
             components={{
               p: ({ children }) => <p className="my-1">{children}</p>,
@@ -37,7 +37,7 @@ function MessageBubble({ message }) {
             }}
           >
             {message.content}
-          </ReactMarkdown>
+          </MarkdownContent>
         )}
       </div>
     </div>
