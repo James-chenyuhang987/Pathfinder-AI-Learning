@@ -3,7 +3,7 @@ import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Send, Loader2, Sparkles, RotateCcw, ArrowLeft, BookOpen, TrendingUp } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import MarkdownContent from "@/components/ui/markdown-content";
 import { navigateToPage } from "@/utils";
 import {
   ACTIVE_PLANS_QUERY_KEY,
@@ -31,7 +31,7 @@ function MessageBubble({ message }) {
         {isUser ? (
           <p>{message.content}</p>
         ) : (
-          <ReactMarkdown
+          <MarkdownContent
             className="prose prose-sm max-w-none [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
             components={{
               p: ({ children }) => <p className="my-1.5">{children}</p>,
@@ -49,7 +49,7 @@ function MessageBubble({ message }) {
             }}
           >
             {message.content}
-          </ReactMarkdown>
+          </MarkdownContent>
         )}
       </div>
       {isUser && (
