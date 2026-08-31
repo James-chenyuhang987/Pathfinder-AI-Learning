@@ -4,25 +4,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { navigateToPage } from "@/utils";
 import ContentDisplay from "../components/learning/ContentDisplay";
 import AnswerSubmission from "../components/learning/AnswerSubmission";
-import {
-  buildContentGeneratorPrompt,
-  buildGradingPrompt,
-  buildConflictAvoidancePrompt,
-  buildContentVerifierPrompt,
-} from "../components/learning/PromptEngine";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, ChevronRight, Zap, Flame, Shield, Trophy, Star, Target, Swords } from "lucide-react";
 import GeneratingProgress from "../components/learning/GeneratingProgress";
-import {
-  CONTENT_VERIFICATION_JSON_SCHEMA,
-  GRADING_JSON_SCHEMA,
-  parseContentVerificationResponse,
-  parseGradingResponse,
-} from "@/lib/llm-responses";
-import {
-  learningContentStructureIssues,
-  resolveVerifiedContent,
-} from "@/lib/learning-content";
 import {
   ACTIVE_PLANS_QUERY_KEY,
   fetchActivePlan,
@@ -31,6 +15,7 @@ import {
 } from "@/lib/learning-plans";
 import { toast } from "@/components/ui/use-toast";
 import { useLanguage } from "@/lib/LanguageContext";
+import { useAuth } from "@/lib/AuthContext";
 
 function XPBar({ current, max, label }) {
   const pct = Math.min(100, Math.round((current / max) * 100));
@@ -96,6 +81,7 @@ function MissionBadge({ status, day }) {
 
 export default function DailyCheckIn() {
   const { t } = useLanguage();
+  const { user, refreshUser } = useAuth();
   const urlParams = new URLSearchParams(window.location.search);
   const recordIdParam = urlParams.get("record_id");
 
@@ -121,13 +107,6 @@ export default function DailyCheckIn() {
     initialData: []
   });
 
-  const { data: errors } = useQuery({
-    queryKey: ['errors', plan?.id],
-    queryFn: () => base44.entities.ErrorBookEntry.filter({ plan_id: plan?.id }, '-created_date', 500),
-    enabled: !!plan,
-    initialData: []
-  });
-
   const currentRecord = recordIdParam
     ? records.find(r => r.id === recordIdParam)
     : records[0];
@@ -147,7 +126,8 @@ export default function DailyCheckIn() {
 
   // Compute XP and streak
   const completedRecords = records.filter(r => r.status === 'completed' && r.basic_accuracy != null);
-  const totalXP = completedRecords.reduce((sum, r) => sum + Math.round((r.basic_accuracy || 0) + (r.advanced_accuracy || 0) * 1.5), 0);
+  const calculatedXP = completedRecords.reduce((sum, r) => sum + Math.round((r.basic_accuracy || 0) + (r.advanced_accuracy || 0) * 1.5), 0);
+  const totalXP = user?.xp_lifetime ?? calculatedXP;
   const level = Math.floor(totalXP / 500) + 1;
   const xpInLevel = totalXP % 500;
 
@@ -170,112 +150,18 @@ export default function DailyCheckIn() {
         throw new Error("The active plan changed. Reload before generating the next mission.");
       }
 
-      const freshRecords = await base44.entities.CheckInRecord.filter(
-        { plan_id: plan.id },
-        "-day_number",
-        100,
-      );
-      const unfinished = freshRecords.find(
-        (record) => record.status === "pending_answers" || record.status === "pending_grading",
-      );
-      if (unfinished) {
-        await queryClient.invalidateQueries({ queryKey: ["records", plan.id] });
-        toast({
-          title: t("checkIn.finishCurrent"),
-          description: t("checkIn.dayAwaiting", { day: unfinished.day_number }),
-        });
-        return;
-      }
-
-      const latestDay = freshRecords[0]?.day_number || 0;
-      const nextDay = latestDay + 1;
-      const today = new Date().toISOString().split("T")[0];
-      const isConflict = Boolean(
-        plan.conflict_avoidance_start &&
-        plan.conflict_avoidance_end &&
-        today >= plan.conflict_avoidance_start &&
-        today <= plan.conflict_avoidance_end
-      );
-      const scenarioType = isConflict ? "conflict_avoidance" : "daily_checkin";
-      const yesterday = freshRecords.find(
-        (record) => record.day_number === latestDay && record.status === "completed",
-      );
-      const needsConsolidation = yesterday?.basic_accuracy < 60;
-      const recentErrors = errors.slice(0, 5);
-      let generatedContent;
-
-      if (isConflict) {
-        setGenStatus(`🛡️ ${t("checkIn.generateConflict")}`);
-        generatedContent = await base44.integrations.Core.InvokeLLM({
-          prompt: buildConflictAvoidancePrompt(plan, nextDay, recentErrors),
-        });
-      } else {
-        let dayContext = `Day ${nextDay} of the plan.`;
-        if (needsConsolidation) {
-          dayContext += `\n⚠️ SCHEDULE FIT RULE: Previous day basic accuracy was ${yesterday.basic_accuracy}% (<60%). SUSPEND new content. Do SPECIALIZED CONSOLIDATION.`;
-        }
-        if (plan.full_plan_content) {
-          const planSection = extractDayFromPlan(plan.full_plan_content, nextDay);
-          if (planSection) dayContext += `\n\nFrom the master plan:\n${planSection}`;
-        }
-        const last2 = freshRecords.filter((record) => record.status === "completed").slice(0, 2);
-        if (last2.length === 2 && last2.every((record) => record.basic_accuracy >= 90)) {
-          dayContext += "\n📈 SCHEDULE FIT RULE: User ≥90% for 2 consecutive days. Increase speed by 20%.";
-        }
-        setGenStatus(`📚 ${t("checkIn.generateToday")}`);
-        generatedContent = await base44.integrations.Core.InvokeLLM({
-          prompt: buildContentGeneratorPrompt(plan, dayContext, nextDay, recentErrors),
-        });
-      }
-
-      setGenStatus(`✅ ${t("checkIn.verify")}`);
-      const verified = parseContentVerificationResponse(
-        await base44.integrations.Core.InvokeLLM({
-          prompt: buildContentVerifierPrompt(plan, generatedContent, scenarioType),
-          response_json_schema: CONTENT_VERIFICATION_JSON_SCHEMA,
-        }),
-      );
-      const verifiedContent = resolveVerifiedContent(generatedContent, verified);
-      const contentIssues = learningContentStructureIssues(verifiedContent, scenarioType);
-      if (contentIssues.length) {
-        throw new Error(contentIssues.join(" "));
-      }
-
-      const latestActivePlan = await fetchActivePlan();
-      if (!latestActivePlan || latestActivePlan.id !== plan.id) {
-        throw new Error("The active plan changed while content was being generated.");
-      }
-      const recordsBeforeCreate = await base44.entities.CheckInRecord.filter(
-        { plan_id: plan.id },
-        "-day_number",
-        100,
-      );
-      if (recordsBeforeCreate.some((record) => record.day_number === nextDay)) {
-        await queryClient.invalidateQueries({ queryKey: ["records", plan.id] });
-        throw new Error(`Day ${nextDay} was already generated in another session.`);
-      }
-
-      await base44.entities.CheckInRecord.create({
-        plan_id: plan.id,
-        day_number: nextDay,
-        date: today,
-        scenario_type: scenarioType,
-        content: verifiedContent,
-        status: "pending_answers",
-      });
-      await base44.entities.LearningPlan.update(plan.id, {
-        current_day: nextDay,
-        current_phase: isConflict
-          ? "conflict_avoidance"
-          : plan.current_phase === "conflict_avoidance"
-            ? "intensive"
-            : plan.current_phase,
-      });
-
+      setGenStatus(`📚 ${t("checkIn.generateToday")}`);
+      const result = await base44.operations.createCheckIn(plan.id);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["records", plan.id] }),
         queryClient.invalidateQueries({ queryKey: ACTIVE_PLANS_QUERY_KEY }),
       ]);
+      if (result.already_exists) {
+        toast({
+          title: t("checkIn.finishCurrent"),
+          description: t("checkIn.dayAwaiting", { day: result.record.day_number }),
+        });
+      }
       setViewMode("content");
     } catch (generationError) {
       console.error("Failed to generate daily content:", generationError);
@@ -297,7 +183,6 @@ export default function DailyCheckIn() {
     setLoading(true);
     setGenStatus(`⚔️ ${t("checkIn.grading")}`);
     answerDraftRef.current = { recordId: currentRecord.id, ...answers };
-    let answersPersisted = false;
     try {
       const matchingRecords = await base44.entities.CheckInRecord.filter({ id: currentRecord.id });
       const freshRecord = matchingRecords[0];
@@ -309,72 +194,26 @@ export default function DailyCheckIn() {
         throw new Error("This mission is no longer available for grading.");
       }
 
-      await base44.entities.CheckInRecord.update(freshRecord.id, {
-        user_answers_basic: answers.basic,
-        user_answers_advanced: answers.advanced,
-        status: "pending_grading",
-      });
-      answersPersisted = true;
-
       const isConflict = freshRecord.scenario_type === "conflict_avoidance";
-      const advancedTotal = isConflict ? 0 : 5;
-      const gradingResult = await base44.integrations.Core.InvokeLLM({
-        prompt: buildGradingPrompt(
-          plan,
-          freshRecord.content,
-          answers.formatted,
-          errors.slice(0, 5),
-          freshRecord.scenario_type,
-        ),
-        response_json_schema: GRADING_JSON_SCHEMA,
-      });
-      const parsed = parseGradingResponse(gradingResult, {
-        basicTotal: 10,
-        advancedTotal,
-      });
-      if (isConflict && parsed.new_errors.some((entry) => entry.question_type === "advanced")) {
-        throw new Error("The grading response included advanced errors for a review-only mission.");
+      const { record: gradedRecord } = await base44.operations.gradeCheckIn(
+        freshRecord.id,
+        answers,
+      );
+      const {
+        basic_accuracy: basicAccuracy,
+        advanced_accuracy: advancedAccuracy,
+        overall_accuracy: overallAccuracy,
+      } = gradedRecord;
+      if (
+        basicAccuracy == null
+        || overallAccuracy == null
+        || (!isConflict && advancedAccuracy == null)
+      ) {
+        throw new Error("The grading service returned an incomplete result.");
       }
 
-      const basicAccuracy = Math.round((parsed.basic_correct / parsed.basic_total) * 100);
-      const advancedAccuracy = advancedTotal
-        ? Math.round((parsed.advanced_correct / parsed.advanced_total) * 100)
-        : null;
-      const overallAccuracy = Math.round(
-        ((parsed.basic_correct + parsed.advanced_correct) /
-          (parsed.basic_total + parsed.advanced_total)) * 100,
-      );
-
-      if (parsed.new_errors.length > 0) {
-        const existingDayErrors = await base44.entities.ErrorBookEntry.filter({
-          plan_id: plan.id,
-          day_number: freshRecord.day_number,
-        });
-        const existingKeys = new Set(
-          existingDayErrors.map((entry) =>
-            `${entry.question_type}|${entry.original_question}|${entry.user_answer}`),
-        );
-        const errorEntries = parsed.new_errors
-          .filter((entry) =>
-            !existingKeys.has(`${entry.question_type}|${entry.original_question}|${entry.user_answer}`))
-          .map((entry) => ({
-            plan_id: plan.id,
-            check_in_id: freshRecord.id,
-            error_date: freshRecord.date || new Date().toISOString().split("T")[0],
-            day_number: freshRecord.day_number,
-            original_question: entry.original_question,
-            question_condensed: entry.question_condensed,
-            user_answer: entry.user_answer,
-            correct_answer: entry.correct_answer,
-            error_reason: entry.error_reason,
-            core_test_point: entry.core_test_point,
-            question_type: entry.question_type,
-            review_completed: false,
-            error_count: 1,
-          }));
-        if (errorEntries.length > 0) {
-          await base44.entities.ErrorBookEntry.bulkCreate(errorEntries);
-        }
+      if (isConflict && advancedAccuracy != null) {
+        throw new Error("The grading service returned advanced results for a review-only mission.");
       }
 
       const priorCompleted = records
@@ -382,20 +221,6 @@ export default function DailyCheckIn() {
         .sort((a, b) => b.day_number - a.day_number);
       const highAccuracyStreak =
         overallAccuracy >= 90 && priorCompleted[0]?.overall_accuracy >= 90;
-      const adaptiveMessage = overallAccuracy < 60
-        ? "📌 Accuracy below 60% — Tomorrow will include a consolidation day."
-        : highAccuracyStreak
-          ? "🚀 Two consecutive days at 90%+ — The plan will accelerate."
-          : "";
-
-      await base44.entities.CheckInRecord.update(freshRecord.id, {
-        grading_result: parsed.grading_report,
-        basic_accuracy: basicAccuracy,
-        advanced_accuracy: advancedAccuracy,
-        overall_accuracy: overallAccuracy,
-        adaptive_message: adaptiveMessage,
-        status: "completed",
-      });
 
       const targetPhase = isConflict
         ? null
@@ -427,6 +252,11 @@ export default function DailyCheckIn() {
         queryClient.invalidateQueries({ queryKey: ["error_book_graph", plan.id] }),
         queryClient.invalidateQueries({ queryKey: ACTIVE_PLANS_QUERY_KEY }),
       ]);
+      try {
+        await refreshUser();
+      } catch (profileError) {
+        console.error("Grading completed but the EXP balance could not be refreshed.", profileError);
+      }
       answerDraftRef.current = null;
       setViewMode("grading");
     } catch (gradingError) {
@@ -434,9 +264,7 @@ export default function DailyCheckIn() {
       toast({
         variant: "destructive",
         title: t("checkIn.gradingFailed"),
-        description: answersPersisted
-          ? `${gradingError.message || "The response was invalid."} Your answers were saved; retry grading when ready.`
-          : `${gradingError.message || "The response was invalid."} Your answers remain on this page but were not saved; retry before leaving.`,
+        description: `${gradingError.message || "The response was invalid."} Your answers remain on this page; retry before leaving.`,
       });
       await queryClient.invalidateQueries({ queryKey: ["records", plan.id] });
       setViewMode("answers");
@@ -446,12 +274,6 @@ export default function DailyCheckIn() {
       setGenStatus("");
     }
   };
-
-  function extractDayFromPlan(planText, dayNum) {
-    const regex = new RegExp(`Day\\s*${dayNum}[\\s\\S]*?(?=Day\\s*${dayNum + 1}|Phase|$)`, 'i');
-    const match = planText.match(regex);
-    return match ? match[0].slice(0, 1500) : null;
-  }
 
   if (!plan) {
     return (
@@ -466,9 +288,7 @@ export default function DailyCheckIn() {
     );
   }
 
-  const earnedXP = currentRecord
-    ? Math.round((currentRecord.basic_accuracy || 0) + (currentRecord.advanced_accuracy || 0) * 1.5)
-    : 0;
+  const earnedXP = currentRecord?.xp_awarded || 0;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">

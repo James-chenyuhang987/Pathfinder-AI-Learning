@@ -9,9 +9,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Bot, Zap, CheckCircle, XCircle, Loader2, Sparkles } from "lucide-react";
 import { useLanguage } from "@/lib/LanguageContext";
+import { useAuth } from "@/lib/AuthContext";
 
 export default function SubmitPost({ onSuccess }) {
   const { t } = useLanguage();
+  const { refreshUser } = useAuth();
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [phase, setPhase] = useState("idle"); // idle | examining | approved | rejected
@@ -32,6 +34,11 @@ export default function SubmitPost({ onSuccess }) {
         qc.invalidateQueries({ queryKey: ["forum_posts_approved"] }),
         qc.invalidateQueries({ queryKey: ["forum_posts_mine"] }),
       ]);
+      try {
+        await refreshUser();
+      } catch (profileError) {
+        console.error("Post saved but the EXP balance could not be refreshed.", profileError);
+      }
       setPhase(result.approved ? "approved" : "rejected");
     } catch (submissionError) {
       console.error("Failed to review or save forum post:", submissionError);
@@ -41,6 +48,7 @@ export default function SubmitPost({ onSuccess }) {
   };
 
   if (phase === "approved") {
+    const awardedXP = aiResult?.xp_reward ?? 0;
     return (
       <div className="max-w-2xl mx-auto text-center py-16">
         <div className="w-24 h-24 bg-emerald-500/10 border border-emerald-500/30 rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-lg shadow-emerald-500/20">
@@ -50,7 +58,11 @@ export default function SubmitPost({ onSuccess }) {
         <p className="text-slate-400 mb-5 max-w-md mx-auto">{aiResult?.reason}</p>
         <div className="inline-flex items-center gap-2 bg-amber-500/10 border border-amber-500/30 rounded-full px-5 py-2.5 mb-8">
           <Zap className="w-5 h-5 text-amber-400" />
-          <span className="text-amber-400 font-bold text-lg">{t("forum.xpEarned", { xp: aiResult?.xp_reward || 50 })}</span>
+          <span className="text-amber-400 font-bold text-lg">
+            {awardedXP > 0
+              ? t("forum.xpEarned", { xp: awardedXP })
+              : t("forum.dailyRewardClaimed")}
+          </span>
         </div>
         <div>
           <Button onClick={() => { setPhase("idle"); setTitle(""); setContent(""); onSuccess(); }}

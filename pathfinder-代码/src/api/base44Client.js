@@ -327,6 +327,56 @@ export const operations = {
   async createForumReply(postId) {
     return invokeFunction({ action: "forum_reply", post_id: postId });
   },
+  async gradeCheckIn(recordId, answers) {
+    return invokeFunction({
+      action: "grade_check_in",
+      record_id: recordId,
+      basic_answers: answers.basic,
+      advanced_answers: answers.advanced,
+    });
+  },
+  async createCheckIn(planId) {
+    return invokeFunction({
+      action: "create_check_in",
+      plan_id: planId,
+    });
+  },
+  async getAvatarShopData() {
+    assertConfigured();
+    const [frames, ownedFrames, transactions] = await Promise.all([
+      supabase
+        .from("avatar_frames")
+        .select("*")
+        .order("sort_order", { ascending: true }),
+      supabase
+        .from("user_avatar_frames")
+        .select("*")
+        .order("acquired_at", { ascending: false }),
+      supabase
+        .from("xp_transactions")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(20),
+    ]);
+    return {
+      frames: unwrap(frames).map(normalizeRow),
+      ownedFrames: unwrap(ownedFrames).map(normalizeRow),
+      transactions: unwrap(transactions).map(normalizeRow),
+    };
+  },
+  async purchaseAvatarFrame(frameId) {
+    return unwrap(await supabase.rpc("purchase_avatar_frame", {
+      p_frame_id: frameId,
+    }));
+  },
+  async equipAvatarFrame(frameId) {
+    return unwrap(await supabase.rpc("equip_avatar_frame", {
+      p_frame_id: frameId || null,
+    }));
+  },
+  async completeOnboarding() {
+    return unwrap(await supabase.rpc("complete_onboarding"));
+  },
 };
 
 const entities = Object.fromEntries(

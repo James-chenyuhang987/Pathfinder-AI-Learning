@@ -9,6 +9,7 @@ import SocraticForum from './pages/SocraticForum';
 import KnowledgeGraph from './pages/KnowledgeGraph';
 import Profile from './pages/Profile';
 import Settings from './pages/Settings';
+import RewardShop from './pages/RewardShop';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import { LanguageProvider, useLanguage } from '@/lib/LanguageContext';
 
@@ -85,6 +86,11 @@ const AuthenticatedApp = () => {
       <Route path="/Settings" element={
         <LayoutWrapper currentPageName="Settings">
           <Settings />
+        </LayoutWrapper>
+      } />
+      <Route path="/RewardShop" element={
+        <LayoutWrapper currentPageName="RewardShop">
+          <RewardShop />
         </LayoutWrapper>
       } />
       <Route path="*" element={<PageNotFound />} />
