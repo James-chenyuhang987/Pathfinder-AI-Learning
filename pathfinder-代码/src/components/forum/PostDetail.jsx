@@ -166,10 +166,10 @@ export default function PostDetail({ postId, user, onBack }) {
         <div className="bg-slate-800/60 border border-slate-700/50 rounded-2xl p-6 mb-6">
           <div className="flex items-start justify-between gap-4 mb-4">
             <h1 className="text-xl font-bold text-white leading-snug flex-1">{post.title}</h1>
-            {(post.xp_reward || 0) > 0 && (
+            {(post.xp_awarded || 0) > 0 && (
               <div className="flex items-center gap-1 bg-amber-500/10 border border-amber-500/20 rounded-full px-3 py-1 shrink-0">
                 <Zap className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-sm text-amber-400 font-bold">+{post.xp_reward} XP</span>
+                <span className="text-sm text-amber-400 font-bold">+{post.xp_awarded} XP</span>
               </div>
             )}
           </div>

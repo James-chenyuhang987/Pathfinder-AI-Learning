@@ -60,10 +60,10 @@ function PostCard({ post, user, onSelect, showStatus }) {
           <span className="text-slate-600">{post.author_name || post.author_email?.split("@")[0] || t("forum.anonymous")}</span>
         </div>
         <div className="flex items-center gap-2">
-          {(post.xp_reward || 0) > 0 && (
+          {(post.xp_awarded || 0) > 0 && (
             <div className="flex items-center gap-1 bg-amber-500/10 rounded-full px-2 py-0.5">
               <Zap className="w-3 h-3 text-amber-400" />
-              <span className="text-xs text-amber-400 font-bold">+{post.xp_reward} XP</span>
+              <span className="text-xs text-amber-400 font-bold">+{post.xp_awarded} XP</span>
             </div>
           )}
           <span className="text-xs text-slate-600">

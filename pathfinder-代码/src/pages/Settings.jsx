@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, Languages, UserRound } from "lucide-react";
+import { Check, Compass, Languages, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { navigateToPage } from "@/utils";
@@ -59,6 +59,29 @@ export default function Settings() {
               })}
             </div>
             <p className="mt-4 text-xs text-slate-400">{t("settings.savedLocally")}</p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-0 shadow-sm">
+          <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex gap-3">
+              <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-violet-50">
+                <Compass className="h-5 w-5 text-violet-600" />
+              </div>
+              <div>
+                <h2 className="font-semibold text-slate-800">{t("settings.tutorial")}</h2>
+                <p className="mt-1 text-sm text-slate-500">{t("settings.tutorialDescription")}</p>
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              onClick={() => navigateToPage(
+                "Dashboard",
+                new URLSearchParams({ tutorial: "1" }),
+              )}
+            >
+              {t("settings.openTutorial")}
+            </Button>
           </CardContent>
         </Card>
 

@@ -1,8 +1,9 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
-import { BookOpen, LayoutDashboard, Calendar, BookMarked, Map, Menu, X, Sparkles, Users, Network, MessageSquare, ShieldCheck, Settings, UserRound, Plus } from "lucide-react";
+import { BookOpen, LayoutDashboard, Calendar, BookMarked, Map, Menu, X, Sparkles, Users, Network, MessageSquare, ShieldCheck, Settings, UserRound, Plus, ShoppingBag, Coins } from "lucide-react";
 import AuthGuard from "./components/AuthGuard";
+import OnboardingTutorial from "./components/onboarding/OnboardingTutorial";
 import { useAuth } from "@/lib/AuthContext";
 import { useLearningPlanGeneration } from "@/hooks/use-learning-plan-generation";
 import { ACTIVE_PLANS_QUERY_KEY, activePlanForUserQueryKey } from "@/lib/learning-plans";
@@ -17,6 +18,7 @@ const STUDENT_NAV = [
   { labelKey: "nav.plan", icon: Map, page: "PlanView" },
   { labelKey: "nav.graph", icon: Network, page: "KnowledgeGraph" },
   { labelKey: "nav.forum", icon: MessageSquare, page: "SocraticForum" },
+  { labelKey: "nav.shop", icon: ShoppingBag, page: "RewardShop" },
 ];
 
 const TEACHER_NAV = [
@@ -53,7 +55,12 @@ function LayoutInner({ children, currentPageName }) {
   const sysRole = user?.role;
 
   if (currentPageName === "Setup" || currentPageName === "SocraticChat") {
-    return <>{children}</>;
+    return (
+      <>
+        {children}
+        <OnboardingTutorial />
+      </>
+    );
   }
 
   const navItems = appRole === "teacher"
@@ -72,10 +79,16 @@ function LayoutInner({ children, currentPageName }) {
             <span className="font-bold text-slate-800 text-lg">Pathfinder</span>
           </Link>
           {user && (
-            <div className="mt-3 flex items-center gap-1.5">
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
               <div className={`px-2 py-0.5 rounded-full text-xs font-semibold ${appRole === 'teacher' ? 'bg-blue-100 text-blue-700' : 'bg-violet-100 text-violet-700'}`}>
                 {appRole === "teacher" ? `👨‍🏫 ${t("nav.teacher")}` : `🎓 ${t("nav.student")}`}
               </div>
+              {appRole === "student" && (
+                <div className="flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
+                  <Coins className="h-3 w-3" />
+                  {(user.xp_balance || 0).toLocaleString()} EXP
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -219,6 +232,7 @@ function LayoutInner({ children, currentPageName }) {
         )}
         {children}
       </main>
+      <OnboardingTutorial />
     </div>
   );
 }

@@ -1,21 +1,12 @@
 import { base44 } from "@/api/base44Client";
 import {
-  buildContentGeneratorPrompt,
-  buildContentVerifierPrompt,
   buildLogicPlannerPrompt,
   buildPlanAuditorPrompt,
 } from "@/components/learning/PromptEngine";
 import {
-  CONTENT_VERIFICATION_JSON_SCHEMA,
   PLAN_AUDIT_JSON_SCHEMA,
-  parseContentVerificationResponse,
-  parseContentVerificationVerdict,
   parsePlanAuditResponse,
 } from "@/lib/llm-responses";
-import {
-  learningContentStructureIssues,
-  resolveVerifiedContent,
-} from "@/lib/learning-content";
 import { activateProvisionedPlan } from "@/lib/learning-plans";
 import { setupFormIssues } from "@/lib/learning-plan-setup";
 
@@ -27,9 +18,7 @@ const DRAFT_LOCK_PREFIX = "pathfinder:learning-plan-draft:";
 const STAGES = {
   logic: { progress: 12, label: "Building your learning roadmap..." },
   audit: { progress: 35, label: "Auditing schedule constraints..." },
-  content: { progress: 58, label: "Generating Day 1 learning content..." },
-  verify: { progress: 82, label: "Verifying lesson and question alignment..." },
-  save: { progress: 95, label: "Saving and activating your learning plan..." },
+  save: { progress: 75, label: "Generating Day 1 and activating your learning plan..." },
 };
 
 const stateCache = new Map();
@@ -180,38 +169,6 @@ function errorMessage(error, stage) {
   return `${stageLabel} failed: ${detail}`;
 }
 
-async function verifyGeneratedContent(userId, state) {
-  setGenerationStage(userId, "verify");
-  const structuralIssues = learningContentStructureIssues(state.contentResult);
-  let verificationResponse;
-  let verdict;
-  try {
-    verificationResponse = await base44.integrations.Core.InvokeLLM({
-        prompt: buildContentVerifierPrompt(state.formData, state.contentResult),
-        response_json_schema: CONTENT_VERIFICATION_JSON_SCHEMA,
-      });
-    verdict = parseContentVerificationVerdict(verificationResponse);
-  } catch (error) {
-    if (structuralIssues.length) {
-      throw new Error(`${error.message} ${structuralIssues.join(" ")}`);
-    }
-    return {
-      verifiedContent: state.contentResult,
-      verificationWarning: error.message || "The AI verifier was unavailable; structural validation passed.",
-    };
-  }
-
-  const verification = verdict === "PASS"
-    ? { verdict }
-    : parseContentVerificationResponse(verificationResponse);
-  const verifiedContent = resolveVerifiedContent(state.contentResult, verification);
-  const finalIssues = learningContentStructureIssues(verifiedContent);
-  if (finalIssues.length) {
-    throw new Error(finalIssues.join(" "));
-  }
-  return { verifiedContent, verificationWarning: null };
-}
-
 async function findPlan(planId) {
   if (!planId) return null;
   const plans = await base44.entities.LearningPlan.filter({ id: planId }, null, 1);
@@ -249,25 +206,6 @@ async function executeGeneration(userId) {
       persistGeneration(userId, { auditResult });
     }
 
-    state = getLearningPlanGeneration(userId);
-    if (!state.contentResult) {
-      setGenerationStage(userId, "content");
-      const day1Context = [
-        ...state.auditResult.day_1_themes,
-        ...state.auditResult.risk_flags.map((flag) => `Risk flag: ${flag}`),
-      ].join("\n");
-      const contentResult = await base44.integrations.Core.InvokeLLM({
-        prompt: buildContentGeneratorPrompt(state.formData, day1Context, 1, []),
-      });
-      persistGeneration(userId, { contentResult });
-    }
-
-    state = getLearningPlanGeneration(userId);
-    if (!state.verifiedContent) {
-      const verification = await verifyGeneratedContent(userId, state);
-      persistGeneration(userId, verification);
-    }
-
     setGenerationStage(userId, "save");
     state = getLearningPlanGeneration(userId);
     let plan = await findPlan(state.planId);
@@ -293,16 +231,13 @@ async function executeGeneration(userId) {
     );
     let checkIn = existingRecords[0];
     if (!checkIn) {
-      checkIn = await base44.entities.CheckInRecord.create({
-        plan_id: plan.id,
-        day_number: 1,
-        date: state.formData.start_date || new Date().toISOString().split("T")[0],
-        scenario_type: "daily_checkin",
-        content: state.verifiedContent,
-        status: "pending_answers",
-      });
+      const result = await base44.operations.createCheckIn(plan.id);
+      checkIn = result.record;
     }
-    persistGeneration(userId, { checkInId: checkIn.id });
+    persistGeneration(userId, {
+      checkInId: checkIn.id,
+      verifiedContent: checkIn.content,
+    });
 
     const activatedPlan = plan.status === "active"
       ? plan

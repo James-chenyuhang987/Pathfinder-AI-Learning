@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   Flame,
   Mail,
+  ShoppingBag,
   Settings,
   Target,
   UserRound,
+  Coins,
 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +26,7 @@ import {
   fetchActivePlanForUser,
 } from "@/lib/learning-plans";
 import { navigateToPage } from "@/utils";
+import { FramedAvatar } from "@/components/rewards/FramedAvatar";
 
 function dateKey(date) {
   const year = date.getFullYear();
@@ -182,9 +185,12 @@ export default function Profile() {
         <Card className="overflow-hidden border-0 shadow-sm">
           <div className="h-24 bg-gradient-to-r from-slate-900 via-violet-950 to-slate-900" />
           <CardContent className="relative px-6 pb-6 pt-14 sm:pl-32 sm:pt-6">
-            <div className="absolute -top-10 left-6 flex h-20 w-20 items-center justify-center rounded-2xl border-4 border-white bg-gradient-to-br from-violet-500 to-sky-500 text-2xl font-bold text-white shadow-md">
-              {initials}
-            </div>
+            <FramedAvatar
+              frameId={user?.active_avatar_frame_id}
+              initials={initials}
+              size="lg"
+              className="absolute -top-10 left-6 border-4 border-white"
+            />
             <div className="flex flex-col gap-4 sm:min-h-14 sm:flex-row sm:items-end sm:justify-between">
               <div className="min-w-0">
                 <h2 className="break-words text-xl font-bold text-slate-800">
@@ -192,6 +198,12 @@ export default function Profile() {
                 </h2>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <Badge variant="secondary">{roleLabel}</Badge>
+                  {isStudent && (
+                    <span className="flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
+                      <Coins className="h-3.5 w-3.5" />
+                      {t("profile.expBalance", { xp: user?.xp_balance || 0 })}
+                    </span>
+                  )}
                   <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
                     <Mail className="h-3.5 w-3.5 shrink-0" />
                     <span className="break-all">{user?.email}</span>
@@ -335,7 +347,7 @@ export default function Profile() {
                   { label: t("nav.dashboard"), page: "Dashboard", icon: Target },
                   { label: t("profile.continueLearning"), page: "DailyCheckIn", icon: CheckCircle2 },
                   { label: t("profile.reviewErrors"), page: "ErrorBook", icon: BookOpen },
-                  { label: t("profile.manageSettings"), page: "Settings", icon: Settings },
+                  { label: t("nav.shop"), page: "RewardShop", icon: ShoppingBag },
                 ]
               : [
                   { label: t("nav.studentProgress"), page: "TeacherDashboard", icon: Target },
