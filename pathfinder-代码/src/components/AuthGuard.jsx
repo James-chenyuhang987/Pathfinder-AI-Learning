@@ -1,45 +1,43 @@
 import React, { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
-import { AlertCircle, BookOpen, Loader2, GraduationCap, Users, Copy, CheckCircle, Github, Hash, Mail } from "lucide-react";
+import { AlertCircle, BookOpen, Loader2, GraduationCap, Users, Copy, CheckCircle, Eye, EyeOff, Github, Hash, LockKeyhole, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/AuthContext";
 import { consumeAuthRedirectError } from "@/lib/auth-redirect";
 import { useLanguage } from "@/lib/LanguageContext";
 
-const MAGIC_LINK_COOLDOWN_MS = 60_000;
-const MAGIC_LINK_COOLDOWN_KEY = "pathfinder.auth.magicLinkCooldownUntil";
+const MINIMUM_PASSWORD_LENGTH = 8;
 
-function readMagicLinkCooldown() {
-  try {
-    const value = Number(window.localStorage.getItem(MAGIC_LINK_COOLDOWN_KEY));
-    return Number.isFinite(value) ? value : 0;
-  } catch (error) {
-    console.warn("Unable to read the magic-link cooldown:", error);
-    return 0;
-  }
-}
-
-function storeMagicLinkCooldown(deadline) {
-  try {
-    window.localStorage.setItem(MAGIC_LINK_COOLDOWN_KEY, String(deadline));
-  } catch (error) {
-    console.warn("Unable to persist the magic-link cooldown:", error);
-  }
-}
-
-function isRateLimitError(error) {
+function isTooManyAttemptsError(error) {
   const code = String(error?.code || "").toLowerCase();
   const message = String(error?.message || "").toLowerCase();
   return error?.status === 429
-    || code === "over_email_send_rate_limit"
+    || code.includes("rate_limit")
     || message.includes("rate limit")
     || message.includes("too many requests");
 }
 
-function isExpiredLinkError(error) {
+function isInvalidCredentialsError(error) {
   const code = String(error?.code || "").toLowerCase();
-  return code === "otp_expired" || code.includes("expired");
+  const message = String(error?.message || "").toLowerCase();
+  return code === "invalid_credentials" || message.includes("invalid login credentials");
+}
+
+function isInvalidEmailError(error) {
+  const code = String(error?.code || "").toLowerCase();
+  const message = String(error?.message || "").toLowerCase();
+  return code === "email_address_invalid"
+    || code === "validation_failed"
+    || message.includes("invalid email");
+}
+
+function isWeakPasswordError(error) {
+  const code = String(error?.code || "").toLowerCase();
+  const message = String(error?.message || "").toLowerCase();
+  return code === "weak_password"
+    || message.includes("password should")
+    || message.includes("password must");
 }
 
 function isOAuthRedirectError(error) {
@@ -66,23 +64,23 @@ export default function AuthGuard({ children }) {
   const [setupError, setSetupError] = useState("");
   const [copied, setCopied] = useState(false);
   const [generatedCode, setGeneratedCode] = useState(generateClassCode());
+  const [authMode, setAuthMode] = useState("signIn");
   const [email, setEmail] = useState("");
-  const [signInSent, setSignInSent] = useState(false);
+  const [password, setPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [signInError, setSignInError] = useState("");
   const [githubSignInPending, setGitHubSignInPending] = useState(false);
   const [redirectError, setRedirectError] = useState(() => consumeAuthRedirectError());
-  const [cooldownUntil, setCooldownUntil] = useState(() => readMagicLinkCooldown());
-  const [clock, setClock] = useState(() => Date.now());
   const {
     user,
     isAuthenticated,
     isLoadingAuth,
     signInWithGitHub,
-    signInWithMagicLink,
+    signInWithPassword,
+    signUpWithPassword,
     refreshUser,
   } = useAuth();
-
-  const cooldownSeconds = Math.max(0, Math.ceil((cooldownUntil - clock) / 1000));
 
   useEffect(() => {
     if (isLoadingAuth) {
@@ -95,22 +93,6 @@ export default function AuthGuard({ children }) {
       setStatus("authed");
     }
   }, [isAuthenticated, isLoadingAuth, user]);
-
-  useEffect(() => {
-    if (cooldownUntil <= clock) {
-      return undefined;
-    }
-
-    const timer = window.setTimeout(() => setClock(Date.now()), 1_000);
-    return () => window.clearTimeout(timer);
-  }, [clock, cooldownUntil]);
-
-  const startMagicLinkCooldown = () => {
-    const deadline = Date.now() + MAGIC_LINK_COOLDOWN_MS;
-    storeMagicLinkCooldown(deadline);
-    setCooldownUntil(deadline);
-    setClock(Date.now());
-  };
 
   const handleSelectRole = async (role) => {
     if (role === "teacher") {
@@ -159,26 +141,43 @@ export default function AuthGuard({ children }) {
     }
   };
 
-  const handleSignIn = async (event) => {
+  const handlePasswordAuth = async (event) => {
     event?.preventDefault();
-    if (!email.trim() || saving || githubSignInPending || cooldownSeconds > 0) return;
+    if (!email.trim() || !password || saving || githubSignInPending) return;
 
-    setSaving(true);
     setSignInError("");
     setRedirectError(null);
+
+    if (password.length < MINIMUM_PASSWORD_LENGTH) {
+      setSignInError(t("auth.passwordTooShort", { count: MINIMUM_PASSWORD_LENGTH }));
+      return;
+    }
+    if (authMode === "signUp" && password !== passwordConfirmation) {
+      setSignInError(t("auth.passwordsDoNotMatch"));
+      return;
+    }
+
+    setSaving(true);
     try {
       const normalizedEmail = email.trim().toLowerCase();
-      await signInWithMagicLink(normalizedEmail);
-      setEmail(normalizedEmail);
-      startMagicLinkCooldown();
-      setSignInSent(true);
-    } catch (error) {
-      console.error("Failed to send sign-in link:", error);
-      if (isRateLimitError(error)) {
-        startMagicLinkCooldown();
-        setSignInError(t("auth.rateLimited"));
+      if (authMode === "signUp") {
+        await signUpWithPassword(normalizedEmail, password);
       } else {
-        setSignInError(t("auth.signInFailed"));
+        await signInWithPassword(normalizedEmail, password);
+      }
+      setEmail(normalizedEmail);
+    } catch (error) {
+      console.error(`Failed to ${authMode === "signUp" ? "register" : "sign in"} with password:`, error);
+      if (isTooManyAttemptsError(error)) {
+        setSignInError(t("auth.tooManyAttempts"));
+      } else if (authMode === "signUp" && isInvalidEmailError(error)) {
+        setSignInError(t("auth.invalidEmail"));
+      } else if (authMode === "signUp" && isWeakPasswordError(error)) {
+        setSignInError(t("auth.passwordTooShort", { count: MINIMUM_PASSWORD_LENGTH }));
+      } else if (authMode === "signIn" && isInvalidCredentialsError(error)) {
+        setSignInError(t("auth.invalidCredentials"));
+      } else {
+        setSignInError(t(authMode === "signUp" ? "auth.registrationFailed" : "auth.signInFailed"));
       }
     } finally {
       setSaving(false);
@@ -217,7 +216,7 @@ export default function AuthGuard({ children }) {
   if (status === "guest") {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-xl p-10 max-w-sm w-full text-center">
+        <div className="bg-white rounded-2xl shadow-xl p-8 sm:p-10 max-w-md w-full text-center">
           <div className="w-14 h-14 bg-gradient-to-br from-amber-400 to-orange-500 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-md">
             <BookOpen className="w-7 h-7 text-white" />
           </div>
@@ -239,11 +238,9 @@ export default function AuthGuard({ children }) {
               <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
               <span>
                 {signInError || t(
-                  isExpiredLinkError(redirectError)
-                    ? "auth.linkExpired"
-                    : isOAuthRedirectError(redirectError)
-                      ? "auth.githubSignInFailed"
-                      : "auth.linkInvalid",
+                  isOAuthRedirectError(redirectError)
+                    ? "auth.githubSignInFailed"
+                    : "auth.signInFailed",
                 )}
               </span>
             </div>
@@ -264,43 +261,57 @@ export default function AuthGuard({ children }) {
             <span>{t("auth.orUseEmail")}</span>
             <span className="h-px flex-1 bg-slate-200" />
           </div>
-          {signInSent ? (
-            <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-              <CheckCircle className="mx-auto h-6 w-6 text-emerald-600" />
-              <p>{t("auth.checkEmail")}</p>
-              <p className="text-xs">{t("auth.sentTo", { email })}</p>
-              <p className="text-xs leading-relaxed">{t("auth.useLatestEmail")}</p>
-              <Button
-                type="button"
-                onClick={() => void handleSignIn()}
-                disabled={saving || cooldownSeconds > 0}
-                variant="outline"
-                className="w-full border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-100"
-              >
-                {saving
-                  ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("auth.sendingLink")}</>
-                  : cooldownSeconds > 0
-                    ? t("auth.tryAgainIn", { seconds: cooldownSeconds })
-                    : t("auth.resendLink")}
-              </Button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmail("");
-                  setSignInSent(false);
-                  setSignInError("");
-                  setRedirectError(null);
-                }}
-                className="text-xs font-medium text-emerald-800 underline underline-offset-2"
-              >
-                {t("auth.useAnotherEmail")}
-              </button>
-            </div>
-          ) : (
-            <form className="space-y-3" onSubmit={handleSignIn}>
+          <div className="mb-4 grid grid-cols-2 rounded-xl bg-slate-100 p-1" role="tablist" aria-label={t("auth.emailAccount")}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={authMode === "signIn"}
+              onClick={() => {
+                setAuthMode("signIn");
+                setPassword("");
+                setPasswordConfirmation("");
+                setSignInError("");
+                setRedirectError(null);
+              }}
+              disabled={saving || githubSignInPending}
+              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                authMode === "signIn"
+                  ? "bg-white text-slate-800 shadow-sm"
+                  : "text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              {t("auth.signIn")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={authMode === "signUp"}
+              onClick={() => {
+                setAuthMode("signUp");
+                setPassword("");
+                setPasswordConfirmation("");
+                setSignInError("");
+                setRedirectError(null);
+              }}
+              disabled={saving || githubSignInPending}
+              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                authMode === "signUp"
+                  ? "bg-white text-slate-800 shadow-sm"
+                  : "text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              {t("auth.signUp")}
+            </button>
+          </div>
+          <form className="space-y-3 text-left" onSubmit={handlePasswordAuth}>
+            <div>
+              <label htmlFor="auth-email" className="mb-1.5 block text-sm font-semibold text-slate-600">
+                {t("auth.email")}
+              </label>
               <div className="relative">
                 <Mail className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
-                <Input
+                <input
+                  id="auth-email"
                   type="email"
                   value={email}
                   onChange={(event) => {
@@ -308,24 +319,86 @@ export default function AuthGuard({ children }) {
                     setSignInError("");
                   }}
                   placeholder={t("auth.emailPlaceholder")}
-                  className="h-11 pl-10"
-                  disabled={githubSignInPending}
+                  className="flex h-11 w-full rounded-md border border-slate-200 bg-white px-3 py-2 pl-10 text-sm ring-offset-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  autoComplete="email"
+                  disabled={saving || githubSignInPending}
                   required
                 />
               </div>
-              <Button
-                type="submit"
-                disabled={!email.trim() || saving || githubSignInPending || cooldownSeconds > 0}
-                className="w-full bg-slate-800 hover:bg-slate-700 text-white h-11 font-semibold"
-              >
-                {saving
-                  ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("auth.sendingLink")}</>
-                  : cooldownSeconds > 0
-                    ? t("auth.tryAgainIn", { seconds: cooldownSeconds })
-                    : t("auth.emailLink")}
-              </Button>
-            </form>
-          )}
+            </div>
+            <div>
+              <label htmlFor="auth-password" className="mb-1.5 block text-sm font-semibold text-slate-600">
+                {t("auth.password")}
+              </label>
+              <div className="relative">
+                <LockKeyhole className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
+                <input
+                  id="auth-password"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    setSignInError("");
+                  }}
+                  placeholder={t("auth.passwordPlaceholder")}
+                  className="flex h-11 w-full rounded-md border border-slate-200 bg-white px-10 py-2 text-sm ring-offset-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  autoComplete={authMode === "signUp" ? "new-password" : "current-password"}
+                  minLength={MINIMUM_PASSWORD_LENGTH}
+                  disabled={saving || githubSignInPending}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  disabled={saving || githubSignInPending}
+                  className="absolute right-3 top-3 text-slate-400 transition hover:text-slate-600"
+                  aria-label={t(showPassword ? "auth.hidePassword" : "auth.showPassword")}
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                </button>
+              </div>
+            </div>
+            {authMode === "signUp" && (
+              <div>
+                <label htmlFor="auth-password-confirmation" className="mb-1.5 block text-sm font-semibold text-slate-600">
+                  {t("auth.confirmPassword")}
+                </label>
+                <div className="relative">
+                  <LockKeyhole className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
+                  <input
+                    id="auth-password-confirmation"
+                    type={showPassword ? "text" : "password"}
+                    value={passwordConfirmation}
+                    onChange={(event) => {
+                      setPasswordConfirmation(event.target.value);
+                      setSignInError("");
+                    }}
+                    placeholder={t("auth.confirmPasswordPlaceholder")}
+                    className="flex h-11 w-full rounded-md border border-slate-200 bg-white px-3 py-2 pl-10 text-sm ring-offset-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                    autoComplete="new-password"
+                    minLength={MINIMUM_PASSWORD_LENGTH}
+                    disabled={saving || githubSignInPending}
+                    required
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-slate-400">
+                  {t("auth.passwordRequirement", { count: MINIMUM_PASSWORD_LENGTH })}
+                </p>
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={!email.trim() || !password || (authMode === "signUp" && !passwordConfirmation) || saving || githubSignInPending}
+              className="inline-flex h-11 w-full items-center justify-center rounded-md bg-slate-800 px-4 py-2 text-sm font-semibold text-white ring-offset-white transition-colors hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+            >
+              {saving
+                ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t(authMode === "signUp" ? "auth.creatingAccount" : "auth.signingIn")}</>
+                : t(authMode === "signUp" ? "auth.createAccount" : "auth.signIn")}
+            </button>
+            <p className="text-center text-xs leading-relaxed text-slate-400">
+              {t("auth.passwordRecoveryUnavailable")}
+            </p>
+          </form>
         </div>
       </div>
     );

@@ -41,17 +41,23 @@ In Supabase Auth URL Configuration, set the site URL and allowed redirect URL to
 https://pathfinder-ai-learning.pages.dev/
 ```
 
-GitHub OAuth is the primary sign-in method. Create a GitHub OAuth App with the
-production site as its homepage and the following authorization callback URL:
+Pathfinder supports email/password accounts and GitHub OAuth. Email registration
+is auto-confirmed and passwords must contain at least eight characters, so
+registration and sign-in do not depend on authentication emails. Magic Link and
+email password recovery are not exposed in the current UI.
+
+Create a GitHub OAuth App with the production site as its homepage and the
+following authorization callback URL:
 
 ```text
 https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback
 ```
 
 Then enable the GitHub provider in Supabase Auth Providers and enter the OAuth
-App client ID and client secret there. Never commit the client secret. Magic-link
-email authentication remains enabled as a fallback. Promote administrators only
-through a trusted SQL/service-role operation:
+App client ID and client secret there. Never commit the client secret. Keep the
+hosted Auth settings aligned with `supabase/config.toml`, including disabled
+email confirmation and the eight-character password minimum. Promote
+administrators only through a trusted SQL/service-role operation:
 
 ```sql
 update public.profiles set role = 'admin' where email = 'admin@example.com';
