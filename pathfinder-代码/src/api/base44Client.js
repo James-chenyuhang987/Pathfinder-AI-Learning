@@ -64,6 +64,23 @@ const ENTITY_DEFINITIONS = {
   },
   ForumPost: {
     table: "forum_posts",
+    readColumns: [
+      "id",
+      "owner_id",
+      "title",
+      "content",
+      "author_name",
+      "source",
+      "ai_approved",
+      "ai_review_note",
+      "status",
+      "tags",
+      "xp_reward",
+      "xp_awarded",
+      "upvotes",
+      "created_at",
+      "updated_at",
+    ],
     columns: [
       "title",
       "content",
@@ -80,6 +97,17 @@ const ENTITY_DEFINITIONS = {
   },
   ForumComment: {
     table: "forum_comments",
+    readColumns: [
+      "id",
+      "owner_id",
+      "post_id",
+      "content",
+      "author_name",
+      "is_ai",
+      "upvotes",
+      "created_at",
+      "updated_at",
+    ],
     columns: ["post_id", "content", "author_email", "author_name", "is_ai"],
     virtualColumns: ["upvotes", "upvoted_by"],
   },
@@ -210,7 +238,9 @@ function createEntityAdapter(entityName) {
 
   const read = async (filters = {}, sort, limit) => {
     assertConfigured();
-    let query = supabase.from(definition.table).select("*");
+    let query = supabase
+      .from(definition.table)
+      .select(definition.readColumns?.join(",") || "*");
     query = applyFilters(query, filters);
     query = applySort(query, sort);
     if (limit) query = query.limit(limit);
@@ -225,7 +255,7 @@ function createEntityAdapter(entityName) {
       const row = unwrap(await supabase
         .from(definition.table)
         .insert(sanitizePayload(entityName, payload, definition.createColumns))
-        .select()
+        .select(definition.readColumns?.join(",") || "*")
         .single());
       return (await hydrateRows(entityName, [row]))[0];
     },
@@ -247,7 +277,7 @@ function createEntityAdapter(entityName) {
         .from(definition.table)
         .update(sanitizePayload(entityName, payload))
         .eq("id", id)
-        .select()
+        .select(definition.readColumns?.join(",") || "*")
         .single());
       return (await hydrateRows(entityName, [row]))[0];
     },
@@ -257,7 +287,7 @@ function createEntityAdapter(entityName) {
       const rows = unwrap(await supabase
         .from(definition.table)
         .insert(items.map((item) => sanitizePayload(entityName, item, definition.createColumns)))
-        .select());
+        .select(definition.readColumns?.join(",") || "*"));
       return hydrateRows(entityName, rows);
     },
   };
@@ -297,6 +327,60 @@ async function loadConversation(conversationId) {
 }
 
 export const operations = {
+  async getPublicProfile(userId) {
+    const rows = unwrap(await supabase.rpc("get_public_profile", {
+      target_user_id: userId,
+    }));
+    return rows[0] ? normalizeRow(rows[0]) : null;
+  },
+  async listDirectMessageThreads() {
+    const rows = unwrap(await supabase.rpc("list_direct_message_threads"));
+    return rows.map(normalizeRow);
+  },
+  async getOrCreateDirectThread(userId) {
+    return unwrap(await supabase.rpc("get_or_create_direct_thread", {
+      target_user_id: userId,
+    }));
+  },
+  async listDirectMessages(threadId) {
+    const rows = unwrap(await supabase
+      .from("direct_messages")
+      .select("*")
+      .eq("thread_id", threadId)
+      .order("created_at", { ascending: true }));
+    return rows.map(normalizeRow);
+  },
+  async sendDirectMessage(threadId, content) {
+    const row = unwrap(await supabase.rpc("send_direct_message", {
+      target_thread_id: threadId,
+      message_content: content,
+    }));
+    return normalizeRow(row);
+  },
+  async markDirectThreadRead(threadId) {
+    return unwrap(await supabase.rpc("mark_direct_thread_read", {
+      target_thread_id: threadId,
+    }));
+  },
+  subscribeToDirectMessages(threadId, callback) {
+    const channel = supabase
+      .channel(`direct-messages:${threadId}:${crypto.randomUUID()}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "direct_messages",
+          filter: `thread_id=eq.${threadId}`,
+        },
+        (payload) => callback(normalizeRow(payload.new)),
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  },
   async activateLearningPlan(planId) {
     const row = unwrap(await supabase.rpc("activate_learning_plan", { p_plan_id: planId }));
     return normalizeRow(row);

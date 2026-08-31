@@ -1,7 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
-import { BookOpen, LayoutDashboard, Calendar, BookMarked, Map, Menu, X, Sparkles, Users, Network, MessageSquare, ShieldCheck, Settings, UserRound, Plus, ShoppingBag, Coins } from "lucide-react";
+import { BookOpen, LayoutDashboard, Calendar, BookMarked, Map, Menu, X, Sparkles, Users, Network, MessageSquare, ShieldCheck, Settings, UserRound, Plus, ShoppingBag, Coins, MessagesSquare } from "lucide-react";
 import AuthGuard from "./components/AuthGuard";
 import OnboardingTutorial from "./components/onboarding/OnboardingTutorial";
 import { useAuth } from "@/lib/AuthContext";
@@ -30,6 +30,7 @@ const ADMIN_NAV = [
 ];
 
 const ACCOUNT_NAV = [
+  { labelKey: "nav.messages", icon: MessagesSquare, page: "Messages" },
   { labelKey: "nav.profile", icon: UserRound, page: "Profile" },
   { labelKey: "nav.settings", icon: Settings, page: "Settings" },
 ];

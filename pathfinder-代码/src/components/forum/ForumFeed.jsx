@@ -1,6 +1,7 @@
 import React from "react";
 import { Bot, ThumbsUp, MessageCircle, Zap, CheckCircle, XCircle, Clock } from "lucide-react";
 import { useLanguage } from "@/lib/LanguageContext";
+import { navigateToPage } from "@/utils";
 
 const statusConfig = {
   approved: { icon: CheckCircle, color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20", labelKey: "forum.approved" },
@@ -13,6 +14,11 @@ function PostCard({ post, user, onSelect, showStatus }) {
   const s = statusConfig[post.status] || statusConfig.pending;
   const StatusIcon = s.icon;
   const tags = Array.isArray(post.tags) ? post.tags : [];
+  const openAuthor = (event) => {
+    event.stopPropagation();
+    if (!post.owner_id) return;
+    navigateToPage("PublicProfile", new URLSearchParams({ user: post.owner_id }));
+  };
 
   return (
     <div
@@ -57,7 +63,14 @@ function PostCard({ post, user, onSelect, showStatus }) {
           <span className="flex items-center gap-1">
             <MessageCircle className="w-3.5 h-3.5" />{t("forum.discuss")}
           </span>
-          <span className="text-slate-600">{post.author_name || post.author_email?.split("@")[0] || t("forum.anonymous")}</span>
+          <button
+            type="button"
+            onClick={openAuthor}
+            disabled={!post.owner_id}
+            className="text-slate-500 hover:text-violet-300 disabled:pointer-events-none"
+          >
+            {post.author_name || t("forum.anonymous")}
+          </button>
         </div>
         <div className="flex items-center gap-2">
           {(post.xp_awarded || 0) > 0 && (

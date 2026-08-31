@@ -10,6 +10,8 @@ import KnowledgeGraph from './pages/KnowledgeGraph';
 import Profile from './pages/Profile';
 import Settings from './pages/Settings';
 import RewardShop from './pages/RewardShop';
+import Messages from './pages/Messages';
+import PublicProfile from './pages/PublicProfile';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import { LanguageProvider, useLanguage } from '@/lib/LanguageContext';
 
@@ -91,6 +93,16 @@ const AuthenticatedApp = () => {
       <Route path="/RewardShop" element={
         <LayoutWrapper currentPageName="RewardShop">
           <RewardShop />
+        </LayoutWrapper>
+      } />
+      <Route path="/Messages" element={
+        <LayoutWrapper currentPageName="Messages">
+          <Messages />
+        </LayoutWrapper>
+      } />
+      <Route path="/PublicProfile" element={
+        <LayoutWrapper currentPageName="PublicProfile">
+          <PublicProfile />
         </LayoutWrapper>
       } />
       <Route path="*" element={<PageNotFound />} />
