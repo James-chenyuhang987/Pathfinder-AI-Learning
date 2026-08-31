@@ -98,6 +98,9 @@ where email = 'admin@example.com';
 - **GitHub OAuth**：主要登录方式，不发送登录邮件。
 - **Magic Link**：备用登录方式，发送频率和额度取决于 Supabase 邮件服务或自定义 SMTP。
 
+404、邮件限流和 OAuth 登录错误的完整排查记录见
+[`docs/authentication-troubleshooting.md`](docs/authentication-troubleshooting.md)。
+
 ### 1. Supabase URL Configuration
 
 在 Supabase Dashboard 的 **Authentication → URL Configuration** 中设置：
