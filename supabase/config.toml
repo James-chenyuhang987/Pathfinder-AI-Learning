@@ -2,6 +2,7 @@ project_id = "pathfinder-ai-learning"
 
 [auth]
 site_url = "https://pathfinder-ai-learning.pages.dev/"
+minimum_password_length = 8
 additional_redirect_urls = [
   "https://pathfinder-ai-learning.pages.dev/**",
   "http://localhost:5173/**",
@@ -9,7 +10,7 @@ additional_redirect_urls = [
 ]
 
 [auth.email]
-enable_confirmations = true
+enable_confirmations = false
 max_frequency = "1m"
 otp_length = 8
 

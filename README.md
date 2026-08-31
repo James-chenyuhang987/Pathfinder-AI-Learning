@@ -96,10 +96,13 @@ where email = 'admin@example.com';
 
 应用使用 Supabase Auth 的 PKCE 流程并持久化登录会话：
 
-- **GitHub OAuth**：主要登录方式，不发送登录邮件。
-- **Magic Link**：备用登录方式，发送频率和额度取决于 Supabase 邮件服务或自定义 SMTP。
+- **邮箱 + 密码**：支持直接注册和登录，密码至少 8 位。
+- **GitHub OAuth**：保留第三方登录，不发送登录邮件。
+- **Magic Link**：已下线，避免默认邮件服务的限流和链接过期问题。
 
-404、邮件限流和 OAuth 登录错误的完整排查记录见
+注册邮箱自动确认，因此注册和登录都不会发送邮件；这也意味着系统不验证邮箱归属。首版暂不提供邮件找回密码，忘记密码时需要使用 GitHub 登录或联系管理员。
+
+404、邮件限流、密码登录和 OAuth 错误的完整排查记录见
 [`docs/authentication-troubleshooting.md`](docs/authentication-troubleshooting.md)。
 
 ### 1. Supabase URL Configuration
@@ -138,9 +141,11 @@ Cloudflare Pages → GitHub 授权 → Supabase callback → #/Dashboard
 
 应用使用 HashRouter，并在进入 React Router 前处理 Supabase 回调错误，避免认证回调与前端路由冲突。
 
-### 3. Magic Link
+### 3. 邮箱密码
 
-Magic Link 已作为备用入口保留。正式提供大量邮件登录时，应在 Supabase 配置自定义 SMTP；Supabase 默认邮件服务的发送额度较低，不适合作为高频生产登录方案。
+在 Supabase **Authentication → Sign In / Providers → Email** 中启用邮箱注册，关闭 **Confirm email**，并将最小密码长度设为 8。仓库中的 `supabase/config.toml` 必须保持相同配置。
+
+如果以后启用邮箱确认或忘记密码，必须先配置可靠的自定义 SMTP，再恢复对应 UI 和回调流程；不要使用 Supabase 默认邮件额度承担生产邮件。
 
 ## Cloudflare Pages 部署
 

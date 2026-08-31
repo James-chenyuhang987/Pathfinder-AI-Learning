@@ -86,9 +86,16 @@ export const AuthProvider = ({ children }) => {
     setAuthenticatedUser(null);
   };
 
-  const signInWithMagicLink = async (email) => {
+  const signInWithPassword = async (email, password) => {
     setAuthError(null);
-    await base44.auth.signInWithOtp(email);
+    await base44.auth.signInWithPassword(email, password);
+    return refreshUser();
+  };
+
+  const signUpWithPassword = async (email, password) => {
+    setAuthError(null);
+    await base44.auth.signUpWithPassword(email, password);
+    return refreshUser();
   };
 
   const signInWithGitHub = async () => {
@@ -106,7 +113,8 @@ export const AuthProvider = ({ children }) => {
       appPublicSettings: null,
       logout,
       signInWithGitHub,
-      signInWithMagicLink,
+      signInWithPassword,
+      signUpWithPassword,
       checkAppState: checkUserAuth,
       refreshUser,
     }}>

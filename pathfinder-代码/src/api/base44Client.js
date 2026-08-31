@@ -482,12 +482,41 @@ export const base44 = {
       unwrap(await supabase.from("profiles").update(payload).eq("id", authData.user.id));
       return currentProfile();
     },
-    async signInWithOtp(email) {
-      const redirectTo = `${window.location.origin}${window.location.pathname}#/Dashboard`;
-      unwrap(await supabase.auth.signInWithOtp({
-        email,
-        options: { emailRedirectTo: redirectTo },
-      }));
+    async signInWithPassword(email, password) {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: email.trim().toLowerCase(),
+        password,
+      });
+      if (error) throw error;
+      if (!data.user || !data.session) {
+        const sessionError = Object.assign(
+          new Error("Password sign-in did not create a session."),
+          { code: "signin_session_missing" },
+        );
+        throw sessionError;
+      }
+      return data;
+    },
+    async signUpWithPassword(email, password) {
+      const normalizedEmail = email.trim().toLowerCase();
+      const { data, error } = await supabase.auth.signUp({
+        email: normalizedEmail,
+        password,
+        options: {
+          data: {
+            full_name: normalizedEmail.split("@")[0],
+          },
+        },
+      });
+      if (error) throw error;
+      if (!data.user || !data.session) {
+        const sessionError = Object.assign(
+          new Error("Password registration did not create a session."),
+          { code: "signup_session_missing" },
+        );
+        throw sessionError;
+      }
+      return data;
     },
     async signInWithGitHub() {
       const redirectTo = `${window.location.origin}${window.location.pathname}#/Dashboard`;

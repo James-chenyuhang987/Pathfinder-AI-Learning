@@ -4,20 +4,40 @@
 
 ## 最终方案
 
-- 使用 **GitHub OAuth** 作为主要登录方式，不依赖登录邮件。
-- 保留 **Magic Link** 作为备用登录方式。
+- 使用 **邮箱 + 密码** 直接注册和登录，保留 **GitHub OAuth**。
+- 移除 Magic Link，注册邮箱自动确认，认证过程不再发送邮件。
+- 密码至少 8 位；首版不提供依赖邮件的忘记密码功能。
 - 在 React Router 启动前处理 Supabase 回调错误，避免 URL hash 冲突导致 404。
-- 为 Magic Link 增加 60 秒前端冷却，并针对限流、链接过期和 OAuth 错误显示不同提示。
 - 使用 Supabase PKCE、会话持久化和自动刷新能力维护登录状态。
 
 最终登录链路：
 
 ```text
-Cloudflare Pages
-  → GitHub 授权
-  → Supabase Auth callback
-  → https://pathfinder-ai-learning.pages.dev/#/Dashboard
+邮箱密码：Cloudflare Pages → Supabase Auth → #/Dashboard
+GitHub：Cloudflare Pages → GitHub 授权 → Supabase Auth callback → #/Dashboard
 ```
+
+## 当前邮箱密码配置
+
+前端使用 `signInWithPassword()` 和 `signUp()`，不会像 Magic Link 一样在每次认证时发送邮件。注册和登录共用以下约束：
+
+- 邮箱统一去除首尾空格并转为小写。
+- 密码至少 8 位，注册时必须再次确认。
+- 错误密码统一提示“邮箱或密码不正确”，不暴露邮箱是否存在。
+- 重复注册、账户关联失败等情况使用通用注册失败提示，并引导用户尝试登录或 GitHub。
+- 注册完成后继续使用现有 `handle_new_user()` 触发器创建 `profiles`，再进入学生/教师身份设置。
+
+生产 Supabase 与 `supabase/config.toml` 必须保持一致：
+
+```toml
+[auth]
+minimum_password_length = 8
+
+[auth.email]
+enable_confirmations = false
+```
+
+关闭邮箱确认可以避免注册确认邮件的限流，但系统无法证明用户拥有所填写的邮箱。若以后需要验证邮箱或找回密码，应先配置可靠的自定义 SMTP，再启用相应功能。
 
 ## 问题一：Magic Link 登录后出现 404
 
@@ -83,7 +103,7 @@ captureAuthRedirectError();
 
 ### 最终处理
 
-将 GitHub OAuth 改为主要登录入口。OAuth 不发送登录邮件，因此不会消耗 Supabase SMTP 配额。Magic Link 继续保留给无法使用 GitHub 的用户。
+Magic Link 已被邮箱密码认证取代，GitHub OAuth 继续保留。注册邮箱自动确认，注册和日常登录都不会消耗 Supabase SMTP 配额，也不会再出现登录邮件限流或 Magic Link 过期问题。
 
 ## 问题三：GitHub OAuth 登录错误
 
@@ -169,22 +189,24 @@ createClient(supabaseUrl, supabaseAnonKey, {
 ```
 
 - `flowType: "pkce"`：使用更适合浏览器应用的授权码流程。
-- `detectSessionInUrl: true`：自动读取 OAuth/Magic Link 回调。
+- `detectSessionInUrl: true`：自动读取 OAuth 回调。
 - `persistSession: true`：刷新页面后保留登录状态。
 - `autoRefreshToken: true`：自动刷新即将过期的访问令牌。
 
 ## 错误分类
 
-登录页不再把所有失败都显示成 Magic Link 无效：
+登录页按认证方式显示安全且可操作的提示：
 
 | 错误类型 | 判断方式 | 用户提示 |
 | --- | --- | --- |
-| 邮件限流 | `429`、`over_email_send_rate_limit` 等 | 等待冷却或改用 GitHub |
-| 链接过期 | `otp_expired` 或包含 `expired` | 重新获取并使用最新链接 |
+| 密码凭据错误 | `invalid_credentials` | 邮箱或密码不正确 |
+| 密码过短 | 前端长度检查或 `weak_password` | 密码至少 8 位 |
+| 注册邮箱无效 | `email_address_invalid` 等 | 输入有效邮箱 |
+| 请求过于频繁 | `429` 或 rate limit 错误 | 稍后重试 |
+| 其他注册失败 | 重复账户、无会话或服务错误 | 尝试登录、GitHub 或联系管理员 |
 | OAuth 失败/取消 | `access_denied`、OAuth/provider 错误 | 重新发起 GitHub 授权 |
-| 其他无效回调 | 无法归入上述类型 | 显示通用链接无效提示 |
 
-这样可以避免用户因错误提示不准确而反复发送邮件，进一步触发限流。
+前端不直接展示 Supabase 原始错误，避免泄露账户状态或内部配置。
 
 ## 账户数据兼容
 
@@ -205,9 +227,10 @@ Supabase 的 `handle_new_user()` 数据库触发器会在新用户创建时写�
 3. 确认 GitHub callback 指向 Supabase，而不是 Cloudflare Pages。
 4. 确认 Supabase GitHub Provider 已启用且 Client ID/Secret 匹配。
 5. 检查浏览器地址中是否残留 `error_code` 或错误 hash。
-6. Magic Link 只使用最新一封邮件，并等待至少 60 秒再重试。
-7. 遇到邮件限流时优先使用 GitHub 登录，不要连续点击发送。
-8. 确认登录成功后 URL 为 `#/Dashboard`，并检查原有数据是否加载。
+6. 确认 Email Provider 已启用、Confirm email 已关闭、最小密码长度为 8。
+7. 确认登录页不再显示 Magic Link、重发邮件或邮件冷却入口。
+8. 使用错误密码时确认页面只显示通用凭据错误。
+9. 确认登录成功后 URL 为 `#/Dashboard`，并检查原有数据是否加载。
 
 ## 安全边界
 
@@ -216,3 +239,4 @@ Supabase 的 `handle_new_user()` 数据库触发器会在新用户创建时写�
 - OAuth Secret 只保存在 GitHub/Supabase 官方控制台。
 - AI API Key 只保存在 Supabase Edge Function Secrets。
 - 日志和截图中不要暴露访问令牌、授权码或私密密钥。
+- 关闭注册邮箱确认意味着邮箱未经验证；不要把邮箱地址本身当作可信身份凭证。
