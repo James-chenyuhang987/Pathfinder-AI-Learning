@@ -1192,8 +1192,21 @@ Deno.serve(async (request) => {
       throw new HttpError(400, "A JSON request body is required.");
     }
     const payload = body as Record<string, unknown>;
+    const requestedAction = typeof payload.action === "string"
+      ? payload.action.trim()
+      : "";
+    // Accept the legacy camelCase spellings while clients roll forward. This
+    // prevents a cached frontend bundle from breaking plan generation after an
+    // action was standardized to snake_case.
+    const actionAliases: Record<string, string> = {
+      createCheckIn: "create_check_in",
+      gradeCheckIn: "grade_check_in",
+      moderateForumPost: "moderate_forum_post",
+      chatMessage: "chat_message",
+    };
+    const action = actionAliases[requestedAction] || requestedAction;
     let result;
-    switch (payload.action) {
+    switch (action) {
       case "invoke":
         result = await invokePrompt(payload, serviceClient, authData.user);
         break;
