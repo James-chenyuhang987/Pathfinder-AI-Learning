@@ -163,7 +163,7 @@ CLOUDFLARE_ACCOUNT_ID
 CLOUDFLARE_API_TOKEN
 ```
 
-Cloudflare Token 需要 **Account / Cloudflare Pages / Edit** 权限。另需创建 Supabase Access Token，并将其作为 Actions Secret `SUPABASE_ACCESS_TOKEN` 保存。推送到 `main` 后，`.github/workflows/deploy-cloudflare.yml` 会先部署 `ai` Edge Function，再安装依赖、检查代码、构建并发布站点；Edge Function 部署失败时不会发布前端，避免前后端 action 版本不一致。
+Cloudflare Token 需要 **Account / Cloudflare Pages / Edit** 权限。另需创建 Supabase Access Token，并将其作为 Actions Secret `SUPABASE_ACCESS_TOKEN` 保存。推送到 `main` 后，`.github/workflows/deploy-cloudflare.yml` 会先安装依赖、检查代码并构建，再部署 `ai` Edge Function，最后发布站点；Edge Function 部署失败时不会发布前端，避免前后端 action 版本不一致。
 
 ## 安全说明
 
