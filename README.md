@@ -100,7 +100,7 @@ where email = 'admin@example.com';
 - **GitHub OAuth**：保留第三方登录，不发送登录邮件。
 - **Magic Link**：已下线，避免默认邮件服务的限流和链接过期问题。
 
-注册邮箱自动确认，因此注册和登录都不会发送邮件；这也意味着系统不验证邮箱归属。首版暂不提供邮件找回密码，忘记密码时需要使用 GitHub 登录或联系管理员。
+注册需要完成邮箱确认后才能登录，以防止未验证邮箱抢注和同邮箱 OAuth 账户关联导致的账户接管。请在 Supabase 中配置可靠的自定义 SMTP；首版暂不提供邮件找回密码，忘记密码时需要使用 GitHub 登录或联系管理员。
 
 404、邮件限流、密码登录和 OAuth 错误的完整排查记录见
 [`docs/authentication-troubleshooting.md`](docs/authentication-troubleshooting.md)。
@@ -143,9 +143,9 @@ Cloudflare Pages → GitHub 授权 → Supabase callback → #/Dashboard
 
 ### 3. 邮箱密码
 
-在 Supabase **Authentication → Sign In / Providers → Email** 中启用邮箱注册，关闭 **Confirm email**，并将最小密码长度设为 8。仓库中的 `supabase/config.toml` 必须保持相同配置。
+在 Supabase **Authentication → Sign In / Providers → Email** 中启用邮箱注册，开启 **Confirm email**，并将最小密码长度设为 8。生产环境必须配置可靠的自定义 SMTP，仓库中的 `supabase/config.toml` 必须保持相同配置。
 
-如果以后启用邮箱确认或忘记密码，必须先配置可靠的自定义 SMTP，再恢复对应 UI 和回调流程；不要使用 Supabase 默认邮件额度承担生产邮件。
+注册完成后，用户必须确认邮箱才能登录。首版不提供忘记密码功能；不要使用 Supabase 默认邮件额度承担生产邮件。
 
 ## Cloudflare Pages 部署
 

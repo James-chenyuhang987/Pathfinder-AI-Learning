@@ -42,9 +42,10 @@ https://pathfinder-ai-learning.pages.dev/
 ```
 
 Pathfinder supports email/password accounts and GitHub OAuth. Email registration
-is auto-confirmed and passwords must contain at least eight characters, so
-registration and sign-in do not depend on authentication emails. Magic Link and
-email password recovery are not exposed in the current UI.
+requires confirmation before sign-in, and passwords must contain at least eight
+characters. Configure a reliable custom SMTP provider in Supabase before enabling
+production registration. Magic Link and email password recovery are not exposed
+in the current UI.
 
 Create a GitHub OAuth App with the production site as its homepage and the
 following authorization callback URL:
@@ -55,8 +56,9 @@ https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback
 
 Then enable the GitHub provider in Supabase Auth Providers and enter the OAuth
 App client ID and client secret there. Never commit the client secret. Keep the
-hosted Auth settings aligned with `supabase/config.toml`, including disabled
-email confirmation and the eight-character password minimum. Promote
+hosted Auth settings aligned with `supabase/config.toml`, including enabled
+email confirmation, a configured production SMTP provider, and the eight-character
+password minimum. Promote
 administrators only through a trusted SQL/service-role operation:
 
 ```sql

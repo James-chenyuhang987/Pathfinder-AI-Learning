@@ -4,9 +4,10 @@
 
 ## 最终方案
 
-- 使用 **邮箱 + 密码** 直接注册和登录，保留 **GitHub OAuth**。
-- 移除 Magic Link，注册邮箱自动确认，认证过程不再发送邮件。
+- 使用 **邮箱 + 密码** 注册和登录，保留 **GitHub OAuth**。
+- 移除 Magic Link；邮箱注册必须完成确认后才能登录，防止未验证邮箱抢注。
 - 密码至少 8 位；首版不提供依赖邮件的忘记密码功能。
+- 生产环境启用邮箱注册前，必须在 Supabase 配置可靠的自定义 SMTP。
 - 在 React Router 启动前处理 Supabase 回调错误，避免 URL hash 冲突导致 404。
 - 使用 Supabase PKCE、会话持久化和自动刷新能力维护登录状态。
 
@@ -34,10 +35,10 @@ GitHub：Cloudflare Pages → GitHub 授权 → Supabase Auth callback → #/Das
 minimum_password_length = 8
 
 [auth.email]
-enable_confirmations = false
+enable_confirmations = true
 ```
 
-关闭邮箱确认可以避免注册确认邮件的限流，但系统无法证明用户拥有所填写的邮箱。若以后需要验证邮箱或找回密码，应先配置可靠的自定义 SMTP，再启用相应功能。
+启用邮箱确认会发送注册确认邮件，因此生产环境必须先配置可靠的自定义 SMTP，并监控发送限额。若 SMTP 未配置，应暂时关闭邮箱密码注册，而不是重新允许未验证邮箱直接登录。
 
 ## 问题一：Magic Link 登录后出现 404
 
@@ -103,7 +104,7 @@ captureAuthRedirectError();
 
 ### 最终处理
 
-Magic Link 已被邮箱密码认证取代，GitHub OAuth 继续保留。注册邮箱自动确认，注册和日常登录都不会消耗 Supabase SMTP 配额，也不会再出现登录邮件限流或 Magic Link 过期问题。
+Magic Link 已被邮箱密码认证取代，GitHub OAuth 继续保留。注册邮箱需要确认，注册后页面会提示检查邮箱；日常登录不会发送邮件，也不会再出现 Magic Link 过期问题。
 
 ## 问题三：GitHub OAuth 登录错误
 

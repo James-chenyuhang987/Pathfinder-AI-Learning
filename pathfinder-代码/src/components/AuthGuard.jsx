@@ -47,6 +47,10 @@ function isOAuthRedirectError(error) {
     || code.includes("provider");
 }
 
+function isSignupConfirmationRequired(error) {
+  return String(error?.code || "").toLowerCase() === "signup_confirmation_required";
+}
+
 function generateClassCode() {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const bytes = new Uint8Array(6);
@@ -70,6 +74,7 @@ export default function AuthGuard({ children }) {
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [signInError, setSignInError] = useState("");
+  const [confirmationNotice, setConfirmationNotice] = useState("");
   const [githubSignInPending, setGitHubSignInPending] = useState(false);
   const [redirectError, setRedirectError] = useState(() => consumeAuthRedirectError());
   const {
@@ -146,6 +151,7 @@ export default function AuthGuard({ children }) {
     if (!email.trim() || !password || saving || githubSignInPending) return;
 
     setSignInError("");
+    setConfirmationNotice("");
     setRedirectError(null);
 
     if (password.length < MINIMUM_PASSWORD_LENGTH) {
@@ -168,7 +174,10 @@ export default function AuthGuard({ children }) {
       setEmail(normalizedEmail);
     } catch (error) {
       console.error(`Failed to ${authMode === "signUp" ? "register" : "sign in"} with password:`, error);
-      if (isTooManyAttemptsError(error)) {
+      if (isSignupConfirmationRequired(error)) {
+        setConfirmationNotice(t("auth.confirmationRequired"));
+        setSignInError("");
+      } else if (isTooManyAttemptsError(error)) {
         setSignInError(t("auth.tooManyAttempts"));
       } else if (authMode === "signUp" && isInvalidEmailError(error)) {
         setSignInError(t("auth.invalidEmail"));
@@ -233,6 +242,12 @@ export default function AuthGuard({ children }) {
               <p className="text-slate-500"><strong className="text-slate-700">{t("auth.teacher")}</strong> — {t("auth.teacherDescription")}</p>
             </div>
           </div>
+          {confirmationNotice && (
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left text-xs text-emerald-700">
+              <Mail className="mt-0.5 h-4 w-4 flex-shrink-0" />
+              <span>{confirmationNotice}</span>
+            </div>
+          )}
           {(signInError || redirectError) && (
             <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-left text-xs text-red-700">
               <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
@@ -271,6 +286,7 @@ export default function AuthGuard({ children }) {
                 setPassword("");
                 setPasswordConfirmation("");
                 setSignInError("");
+                setConfirmationNotice("");
                 setRedirectError(null);
               }}
               disabled={saving || githubSignInPending}
@@ -291,6 +307,7 @@ export default function AuthGuard({ children }) {
                 setPassword("");
                 setPasswordConfirmation("");
                 setSignInError("");
+                setConfirmationNotice("");
                 setRedirectError(null);
               }}
               disabled={saving || githubSignInPending}

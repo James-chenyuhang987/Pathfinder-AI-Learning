@@ -10,7 +10,7 @@ additional_redirect_urls = [
 ]
 
 [auth.email]
-enable_confirmations = false
+enable_confirmations = true
 max_frequency = "1m"
 otp_length = 8
 

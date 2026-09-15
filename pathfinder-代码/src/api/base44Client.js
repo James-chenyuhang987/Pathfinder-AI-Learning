@@ -511,8 +511,8 @@ export const base44 = {
       if (error) throw error;
       if (!data.user || !data.session) {
         const sessionError = Object.assign(
-          new Error("Password registration did not create a session."),
-          { code: "signup_session_missing" },
+          new Error("Email confirmation is required before signing in."),
+          { code: "signup_confirmation_required" },
         );
         throw sessionError;
       }

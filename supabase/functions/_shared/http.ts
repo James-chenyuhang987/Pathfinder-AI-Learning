@@ -1,6 +1,6 @@
-const configuredOrigins = (Deno.env.get("ALLOWED_ORIGINS") || "")
+const configuredOrigins = (Deno.env.get("ALLOWED_ORIGINS") || "https://pathfinder-ai-learning.pages.dev")
   .split(",")
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/$/, ""))
   .filter(Boolean);
 
 export function corsHeaders(request: Request) {
