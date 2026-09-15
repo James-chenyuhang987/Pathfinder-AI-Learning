@@ -77,6 +77,8 @@ CLOUDFLARE_ACCOUNT_ID
 
 Create a Cloudflare API token with **Account / Cloudflare Pages / Edit**
 permission and add it as the `CLOUDFLARE_API_TOKEN` GitHub Actions repository
-secret. Pushes to `main` automatically run
-`.github/workflows/deploy-cloudflare.yml`. Hash-based routing keeps deep links
-working without server-side route rewrites.
+secret. Also create a Supabase Access Token and add it as the
+`SUPABASE_ACCESS_TOKEN` repository secret. Pushes to `main` first deploy the
+`ai` Edge Function and then run the frontend checks and Cloudflare Pages deploy;
+a failed Edge Function deploy blocks the frontend release. Hash-based routing
+keeps deep links working without server-side route rewrites.
