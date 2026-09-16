@@ -15,6 +15,12 @@
 
 ```text
 邮箱密码：Cloudflare Pages → Supabase Auth → #/Dashboard
+
+注册后如果没有立即收到确认邮件：
+1. 先检查收件箱和垃圾邮件文件夹，并确认邮箱地址没有拼写错误。
+2. 在登录页点击“重新发送确认邮件”。前端会强制等待 60 秒，Supabase 也会执行服务端邮件频率限制。
+3. 只使用最新一封确认邮件；过期或重复链接可能无法完成确认。
+4. 如果重发仍失败，检查 Supabase Authentication → SMTP Settings 和邮件服务商发送日志，不要通过关闭邮箱确认来绕过问题。
 GitHub：Cloudflare Pages → GitHub 授权 → Supabase Auth callback → #/Dashboard
 ```
 
@@ -228,8 +234,8 @@ Supabase 的 `handle_new_user()` 数据库触发器会在新用户创建时写�
 3. 确认 GitHub callback 指向 Supabase，而不是 Cloudflare Pages。
 4. 确认 Supabase GitHub Provider 已启用且 Client ID/Secret 匹配。
 5. 检查浏览器地址中是否残留 `error_code` 或错误 hash。
-6. 确认 Email Provider 已启用、Confirm email 已关闭、最小密码长度为 8。
-7. 确认登录页不再显示 Magic Link、重发邮件或邮件冷却入口。
+6. 确认 Email Provider 已启用、Confirm email 已开启、最小密码长度为 8。
+7. 确认注册成功后登录页显示确认邮件提示和“重新发送确认邮件”入口，并且重发按钮有 60 秒冷却。
 8. 使用错误密码时确认页面只显示通用凭据错误。
 9. 确认登录成功后 URL 为 `#/Dashboard`，并检查原有数据是否加载。
 

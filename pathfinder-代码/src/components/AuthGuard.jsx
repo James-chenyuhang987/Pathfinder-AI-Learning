@@ -8,6 +8,7 @@ import { consumeAuthRedirectError } from "@/lib/auth-redirect";
 import { useLanguage } from "@/lib/LanguageContext";
 
 const MINIMUM_PASSWORD_LENGTH = 8;
+const CONFIRMATION_RESEND_COOLDOWN_SECONDS = 60;
 
 function isTooManyAttemptsError(error) {
   const code = String(error?.code || "").toLowerCase();
@@ -75,6 +76,8 @@ export default function AuthGuard({ children }) {
   const [showPassword, setShowPassword] = useState(false);
   const [signInError, setSignInError] = useState("");
   const [confirmationNotice, setConfirmationNotice] = useState("");
+  const [confirmationResendPending, setConfirmationResendPending] = useState(false);
+  const [confirmationResendCooldown, setConfirmationResendCooldown] = useState(0);
   const [githubSignInPending, setGitHubSignInPending] = useState(false);
   const [redirectError, setRedirectError] = useState(() => consumeAuthRedirectError());
   const {
@@ -84,6 +87,7 @@ export default function AuthGuard({ children }) {
     signInWithGitHub,
     signInWithPassword,
     signUpWithPassword,
+    resendSignupConfirmation,
     refreshUser,
   } = useAuth();
 
@@ -143,6 +147,38 @@ export default function AuthGuard({ children }) {
       setCodeError(error.message || t("auth.joinFailed"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    if (confirmationResendCooldown <= 0) return undefined;
+    const timer = window.setInterval(() => {
+      setConfirmationResendCooldown((remaining) => Math.max(remaining - 1, 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [confirmationResendCooldown]);
+
+  const handleResendConfirmation = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || confirmationResendPending || confirmationResendCooldown > 0) {
+      return;
+    }
+    setConfirmationResendPending(true);
+    setSignInError("");
+    try {
+      await resendSignupConfirmation(normalizedEmail);
+      setEmail(normalizedEmail);
+      setConfirmationResendCooldown(CONFIRMATION_RESEND_COOLDOWN_SECONDS);
+      setConfirmationNotice(t("auth.confirmationResent"));
+    } catch (error) {
+      console.error("Failed to resend signup confirmation:", error);
+      setSignInError(
+        isTooManyAttemptsError(error)
+          ? t("auth.tooManyAttempts")
+          : t("auth.confirmationResendFailed"),
+      );
+    } finally {
+      setConfirmationResendPending(false);
     }
   };
 
@@ -243,9 +279,23 @@ export default function AuthGuard({ children }) {
             </div>
           </div>
           {confirmationNotice && (
-            <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left text-xs text-emerald-700">
-              <Mail className="mt-0.5 h-4 w-4 flex-shrink-0" />
-              <span>{confirmationNotice}</span>
+            <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left text-xs text-emerald-700">
+              <div className="flex items-start gap-2">
+                <Mail className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                <span>{confirmationNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleResendConfirmation()}
+                disabled={!email.trim() || confirmationResendPending || confirmationResendCooldown > 0 || saving || githubSignInPending}
+                className="mt-2 inline-flex items-center text-xs font-semibold text-emerald-800 underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {confirmationResendPending
+                  ? t("auth.resendingConfirmation")
+                  : confirmationResendCooldown > 0
+                    ? t("auth.resendConfirmationIn", { count: confirmationResendCooldown })
+                    : t("auth.resendConfirmation")}
+              </button>
             </div>
           )}
           {(signInError || redirectError) && (
@@ -289,7 +339,7 @@ export default function AuthGuard({ children }) {
                 setConfirmationNotice("");
                 setRedirectError(null);
               }}
-              disabled={saving || githubSignInPending}
+              disabled={saving || confirmationResendPending || githubSignInPending}
               className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
                 authMode === "signIn"
                   ? "bg-white text-slate-800 shadow-sm"
@@ -310,7 +360,7 @@ export default function AuthGuard({ children }) {
                 setConfirmationNotice("");
                 setRedirectError(null);
               }}
-              disabled={saving || githubSignInPending}
+              disabled={saving || confirmationResendPending || githubSignInPending}
               className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
                 authMode === "signUp"
                   ? "bg-white text-slate-800 shadow-sm"

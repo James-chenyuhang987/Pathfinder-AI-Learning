@@ -98,6 +98,11 @@ export const AuthProvider = ({ children }) => {
     return refreshUser();
   };
 
+  const resendSignupConfirmation = async (email) => {
+    setAuthError(null);
+    return base44.auth.resendSignupConfirmation(email);
+  };
+
   const signInWithGitHub = async () => {
     setAuthError(null);
     await base44.auth.signInWithGitHub();
@@ -115,6 +120,7 @@ export const AuthProvider = ({ children }) => {
       signInWithGitHub,
       signInWithPassword,
       signUpWithPassword,
+      resendSignupConfirmation,
       checkAppState: checkUserAuth,
       refreshUser,
     }}>

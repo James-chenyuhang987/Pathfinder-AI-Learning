@@ -518,6 +518,15 @@ export const base44 = {
       }
       return data;
     },
+    async resendSignupConfirmation(email) {
+      const normalizedEmail = email.trim().toLowerCase();
+      const { data, error } = await supabase.auth.resend({
+        type: "signup",
+        email: normalizedEmail,
+      });
+      if (error) throw error;
+      return data;
+    },
     async signInWithGitHub() {
       const redirectTo = `${window.location.origin}${window.location.pathname}#/Dashboard`;
       unwrap(await supabase.auth.signInWithOAuth({
