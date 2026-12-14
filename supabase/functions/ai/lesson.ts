@@ -4,6 +4,16 @@ type Json = Record<string, unknown>;
 type Group = "basic" | "advanced";
 type Question = { id: string; type: Group; number: number; text: string; answer: string };
 
+type Result = { overall_accuracy?: number | null; basic_accuracy?: number | null };
+
+// The report and the next lesson must use the same score and thresholds.
+export function learningPace(recent: Result[]) {
+  const scores = recent.slice(0, 2).map((row) => row.overall_accuracy ?? row.basic_accuracy);
+  if (scores[0] != null && scores[0] < 60) return "consolidate";
+  if (scores.length === 2 && scores.every((score) => score != null && score >= 90)) return "accelerate";
+  return "normal";
+}
+
 function objectSchema(properties: Json) {
   return { type: "object", additionalProperties: false, required: Object.keys(properties), properties };
 }

@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft, ChevronRight, Zap, Flame, Shield, Trophy, Star, Target, Swords } from "lucide-react";
 import GeneratingProgress from "../components/learning/GeneratingProgress";
 import { useActivePlan } from "@/hooks/use-active-plan";
+import { usePlanProgress } from "@/hooks/use-plan-history";
+import { overallScore, studyStreak } from "@/lib/study-progress";
 import { activePlanForUserQueryKey, fetchActivePlanForUser } from "@/lib/learning-plans";
 import { toast } from "@/components/ui/use-toast";
 import { useLanguage } from "@/lib/LanguageContext";
@@ -94,26 +96,22 @@ export default function DailyCheckIn() {
 
   const { data: plan, isLoading: planLoading, isError: planError, refetch: refreshPlan } = useActivePlan();
 
-  const { data: records = [], isLoading: recordsLoading, isError: recordsError, refetch: refreshRecords } = useQuery({
-    queryKey: ['records', plan?.id],
-    queryFn: () => base44.entities.CheckInRecord.filter({ plan_id: plan?.id }, '-day_number', 100),
-    enabled: !!plan,
-  });
-
-  const matching = records.find((record) => record.id === recordIdParam);
+  const { data: records = [], isLoading: recordsLoading, isError: recordsError, refetch: refreshRecords } = usePlanProgress(plan?.id);
+  const recordId = recordIdParam || records[0]?.id;
   const requested = useQuery({
-    queryKey: ["record", user.id, plan?.id, recordIdParam],
-    enabled: Boolean(plan && recordIdParam && !matching && !recordsLoading && !recordsError),
+    queryKey: ["record", user.id, plan?.id, recordId],
+    enabled: Boolean(plan && recordId && !recordsLoading && !recordsError),
     queryFn: async () => {
-      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(recordIdParam)) return null;
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(recordId)) return null;
       const [record] = await base44.entities.CheckInRecord.filter(
-        { owner_id: user.id, plan_id: plan.id, id: recordIdParam }, null, 1,
+        { owner_id: user.id, plan_id: plan.id, id: recordId }, null, 1,
       );
       return record || null;
     },
   });
-  const currentRecord = recordIdParam ? matching || requested.data : records[0];
+  const currentRecord = requested.data;
   const complete = currentRecord?.status === "completed";
+  const accuracy = currentRecord ? overallScore(currentRecord) : null;
 
   useEffect(() => {
     if (!currentRecord?.id) return;
@@ -135,13 +133,7 @@ export default function DailyCheckIn() {
   const level = Math.floor(totalXP / 500) + 1;
   const xpInLevel = totalXP % 500;
 
-  // Compute streak
-  const sortedCompleted = [...completedRecords].sort((a, b) => b.day_number - a.day_number);
-  let streak = 0;
-  for (let i = 0; i < sortedCompleted.length; i++) {
-    if (sortedCompleted[i].day_number === (sortedCompleted[0]?.day_number - i)) streak++;
-    else break;
-  }
+  const streak = studyStreak(records);
 
   const generateNewDay = async () => {
     if (!plan || operationRef.current) return;
@@ -224,7 +216,7 @@ export default function DailyCheckIn() {
         .filter((record) => record.status === "completed" && record.id !== freshRecord.id)
         .sort((a, b) => b.day_number - a.day_number);
       const highAccuracyStreak =
-        overallAccuracy >= 90 && priorCompleted[0]?.overall_accuracy >= 90;
+        overallAccuracy >= 90 && priorCompleted.length > 0 && overallScore(priorCompleted[0]) >= 90;
 
       const targetPhase = isConflict
         ? null
@@ -249,10 +241,10 @@ export default function DailyCheckIn() {
         }
       }
 
+      queryClient.setQueryData(["record", user.id, plan.id, freshRecord.id], gradedRecord);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["records", plan.id] }),
         queryClient.invalidateQueries({ queryKey: ["errors", plan.id] }),
-        queryClient.invalidateQueries({ queryKey: ["error_book_graph", plan.id] }),
         queryClient.invalidateQueries({ queryKey: activePlanForUserQueryKey(user.id) }),
       ]);
       try {
@@ -270,8 +262,11 @@ export default function DailyCheckIn() {
         title: t("checkIn.gradingFailed"),
         description: t("checkIn.gradingHint"),
       });
-      await queryClient.invalidateQueries({ queryKey: ["records", plan.id] });
-      setViewMode("answers");
+      const [updated] = await Promise.all([
+        requested.refetch(),
+        queryClient.invalidateQueries({ queryKey: ["records", plan.id] }),
+      ]);
+      setViewMode(updated.data?.status === "completed" ? "grading" : "answers");
     } finally {
       operationRef.current = false;
       setLoading(false);
@@ -282,15 +277,15 @@ export default function DailyCheckIn() {
   if (planLoading || recordsLoading || requested.isLoading) {
     return <p role="status" className="p-8 text-center">{t("common.loading")}</p>;
   }
-  if (planError || recordsError || requested.isError || (recordIdParam && !currentRecord)) {
-    const missing = !planError && !recordsError && !requested.isError;
+  if (planError || recordsError || requested.isError || (recordId && !currentRecord)) {
+    const missing = Boolean(recordIdParam && !planError && !recordsError && !requested.isError);
     return (
       <div className="mx-auto max-w-md space-y-4 p-8 text-center">
         <p role="alert">{t(missing ? "checkIn.recordMissing" : "learning.loadFailed")}</p>
         <Button onClick={() => {
           if (missing) setParams({}, { replace: true });
           else if (planError) void refreshPlan();
-          else if (recordsError) void refreshRecords();
+          else if (recordsError || !currentRecord && !requested.isError) void refreshRecords();
           else void requested.refetch();
         }}>{t(missing ? "checkIn.currentLesson" : "auth.retry")}</Button>
       </div>
@@ -460,17 +455,18 @@ export default function DailyCheckIn() {
               <div className="space-y-4">
                 {/* EXP earned card */}
                 <div className={`rounded-2xl border overflow-hidden shadow-md ${
-                  currentRecord.basic_accuracy >= 60
+                  accuracy >= 60
                     ? 'bg-gradient-to-r from-emerald-900 to-teal-800 border-emerald-900'
                     : 'bg-gradient-to-r from-[#244839] to-teal-900 border-emerald-900'
                 }`}>
                   <div className="p-5 flex items-center justify-between">
                     <div>
                       <p className="text-white/80 text-sm font-medium">
-                        {currentRecord.basic_accuracy >= 85 ? t("checkIn.outstanding") :
-                         currentRecord.basic_accuracy >= 60 ? t("checkIn.passed") : t("checkIn.failed")}
+                        {accuracy == null ? t("checkIn.missionComplete") :
+                         accuracy >= 85 ? t("checkIn.outstanding") :
+                         accuracy >= 60 ? t("checkIn.passed") : t("checkIn.failed")}
                       </p>
-                      <p className="text-white text-3xl font-black mt-1">{currentRecord.overall_accuracy}% <span className="text-base font-semibold text-emerald-100">· +{earnedXP} EXP</span></p>
+                      <p className="text-white text-3xl font-black mt-1">{accuracy == null ? "—" : accuracy + "%"} <span className="text-base font-semibold text-emerald-100">· +{earnedXP} EXP</span></p>
                       <p className="text-white/70 text-xs mt-1">{t("checkIn.dayComplete", { day: currentRecord.day_number })}</p>
                     </div>
                     <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center">
@@ -495,7 +491,7 @@ export default function DailyCheckIn() {
                   )}
                 </div>
 
-                {currentRecord.basic_accuracy < 60 && !finished && (
+                {accuracy != null && accuracy < 60 && !finished && !recordIdParam && (
                   <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-xl p-4">
                     <Shield className="w-5 h-5 text-amber-500 flex-shrink-0" />
                     <p className="text-amber-700 text-sm font-medium">

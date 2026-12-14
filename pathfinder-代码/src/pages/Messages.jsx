@@ -37,21 +37,23 @@ export default function Messages() {
   const messageKey = ["direct-messages", user.id, selectedThreadId];
   const endRef = useRef(null);
   const queryClient = useQueryClient();
+  const [connected, setConnected] = useState(false);
+  const fallbackInterval = connected ? 15000 : 4000;
 
   const { data: threads = [], isLoading: threadsLoading, isError: threadError, refetch: reloadThreads } = useQuery({
     queryKey: threadsKey,
-    queryFn: () => base44.operations.listDirectMessageThreads(),
+    queryFn: ({ signal }) => base44.operations.listDirectMessageThreads(signal),
     refetchOnWindowFocus: true,
-    refetchInterval: 15000,
+    refetchInterval: fallbackInterval,
   });
 
   const selectedThread = threads.find((thread) => thread.thread_id === selectedThreadId);
   const { data: messages = [], isLoading: messagesLoading, isError: messagesError, refetch: reloadMessages } = useQuery({
     queryKey: messageKey,
-    queryFn: () => base44.operations.listDirectMessages(selectedThreadId),
+    queryFn: ({ signal }) => base44.operations.listDirectMessages(selectedThreadId, signal),
     enabled: Boolean(selectedThread),
     refetchOnWindowFocus: true,
-    refetchInterval: 15000,
+    refetchInterval: fallbackInterval,
   });
 
   const threadReady = Boolean(selectedThread);
@@ -68,15 +70,20 @@ export default function Messages() {
   }, [queryClient, selectedThreadId, threadReady, lastReceived?.id, lastReceived?.read_at, user.id]);
 
   useEffect(() => {
-    if (!threadReady) return;
     let active = true;
-    const off = base44.operations.subscribeToDirectMessages(selectedThreadId, (message) => {
+    const off = base44.operations.subscribeToDirectMessages(user.id, (threadId) => {
       if (!active) return;
-      queryClient.setQueryData(messageKey, (current) => appendMessage(current, message));
-      void queryClient.invalidateQueries({ queryKey: threadsKey });
-    });
+      // An in-flight initial read may still contain an empty snapshot. Discard
+      // it before refetching, including when the inbox has no cached data yet.
+      const refresh = (queryKey) => {
+        void queryClient.cancelQueries({ queryKey });
+        void queryClient.invalidateQueries({ queryKey });
+      };
+      refresh(["direct-message-threads", user.id]);
+      refresh(threadId ? ["direct-messages", user.id, threadId] : ["direct-messages", user.id]);
+    }, (ready) => { if (active) setConnected(ready); });
     return () => { active = false; off(); };
-  }, [queryClient, selectedThreadId, threadReady, user.id]);
+  }, [queryClient, user.id]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "nearest" });

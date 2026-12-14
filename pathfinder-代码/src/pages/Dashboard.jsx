@@ -1,12 +1,12 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, BookMarked, BookOpen, Check, ChevronRight, CircleHelp, ClipboardCheck, Clock, Compass, GraduationCap, Map, MessagesSquare, Network, Sparkles, Target } from "lucide-react";
-import { base44 } from "@/api/base44Client";
 import { useActivePlan } from "@/hooks/use-active-plan";
+import { usePlanMistakes, usePlanProgress } from "@/hooks/use-plan-history";
 import { useLearningPlanGeneration } from "@/hooks/use-learning-plan-generation";
 import { getSetupDraft } from "@/lib/learning-plan-generation";
 import { plannedDays, planFinished } from "@/lib/plan-duration";
+import { overallScore } from "@/lib/study-progress";
 import { useAuth } from "@/lib/AuthContext";
 import { useLanguage } from "@/lib/LanguageContext";
 import ProgressStats from "@/components/learning/ProgressStats";
@@ -88,7 +88,7 @@ function LearningOverview({ plan, records, errors }) {
   const finished = planFinished(plan, latest);
   const total = plannedDays(plan);
   const completed = records.filter((r) => r.status === "completed");
-  const done = completed[0]?.day_number ?? 0;
+  const done = completed.length;
   const unreviewed = errors.filter((e) => !e.review_completed).length;
   const action = latest?.status === "completed" ? "home.review"
     : latest?.status === "pending_grading" ? "home.retry" : "home.practice";
@@ -144,7 +144,9 @@ function LearningOverview({ plan, records, errors }) {
             </span>
             <span className="text-slate-500">{formatDate(record.date)}</span>
             <span className="ml-auto flex items-center gap-2 text-xs font-bold text-emerald-900">
-              {record.status === "completed" ? record.overall_accuracy + "%" : t(record.status === "pending_grading" ? "dashboard.awaitingGrading" : "dashboard.awaitingAnswers")}
+              {record.status === "completed"
+                ? (overallScore(record) == null ? "—" : overallScore(record) + "%")
+                : t(record.status === "pending_grading" ? "dashboard.awaitingGrading" : "dashboard.awaitingAnswers")}
               <ChevronRight size={15} />
             </span>
           </Link>
@@ -172,16 +174,8 @@ export default function Dashboard() {
   const generation = useLearningPlanGeneration(user.id);
   const active = useActivePlan();
   const plan = active.data;
-  const records = useQuery({
-    queryKey: ["records", plan?.id],
-    queryFn: () => base44.entities.CheckInRecord.filter({ plan_id: plan.id }, "-day_number", 100),
-    enabled: Boolean(plan),
-  });
-  const errors = useQuery({
-    queryKey: ["errors", plan?.id],
-    queryFn: () => base44.entities.ErrorBookEntry.filter({ plan_id: plan.id }, "-created_date", 500),
-    enabled: Boolean(plan),
-  });
+  const records = usePlanProgress(plan?.id);
+  const errors = usePlanMistakes(plan?.id);
   const failed = [active, records, errors].find((query) => query.isError);
   if (failed) return (
     <div className="space-y-4 p-8 text-center">

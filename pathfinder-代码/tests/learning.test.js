@@ -3,6 +3,7 @@ import { readAnswers, writeAnswers } from "../src/lib/answer-drafts";
 import { isSupabaseConfigured } from "../src/lib/auth-config";
 import { plannedDays, planFinished } from "../src/lib/plan-duration";
 import { lessonQuestions } from "../src/lib/learning-content";
+import { averageScore, checkInDay, overallScore, studyStreak } from "../src/lib/study-progress";
 import { activePlanForUserQueryKey, fetchActivePlanForUser } from "../src/lib/learning-plans";
 
 const filter = vi.hoisted(() => vi.fn());
@@ -69,4 +70,29 @@ it("only completes the course after grading the final lesson", () => {
   expect(planFinished(plan, { day_number: 2, status: "pending_answers" })).toBe(false);
   expect(planFinished(plan, { day_number: 1, status: "completed" })).toBe(false);
   expect(planFinished(plan, { day_number: 2, status: "completed" })).toBe(true);
+});
+
+it("keeps a real zero, excludes missing scores, and prefers the overall result", () => {
+  expect(averageScore([undefined, null])).toBeNull();
+  expect(averageScore([60, null, 0])).toBe(30);
+  expect(overallScore({ basic_accuracy: 80, overall_accuracy: 0 })).toBe(0);
+  expect(overallScore({ basic_accuracy: 80, overall_accuracy: null })).toBe(80);
+});
+
+it("counts consecutive calendar days once and ignores pending lessons and older streaks", () => {
+  const completed = (date) => ({ date, status: "completed" });
+  const today = new Date("2024-03-01T01:00:00Z");
+  const past = [completed("2024-02-29"), completed("2024-02-29"), completed("2024-02-28"),
+    completed("2024-02-26"), { date: "2024-02-27", status: "pending_answers" }];
+  expect(studyStreak(past, today)).toBe(2);
+  expect(studyStreak([...past, completed("2024-03-01")], today)).toBe(3);
+  expect(studyStreak(past, new Date("2024-03-02T00:00:00Z"))).toBe(0);
+});
+
+it("matches the service's check-in date on both sides of local midnight", () => {
+  const records = [{ status: "completed", date: "2026-12-13" }];
+  const localMidnight = new Date("2026-12-15T00:00:00+08:00");
+  expect(checkInDay(localMidnight)).toBe("2026-12-14");
+  expect(studyStreak(records, localMidnight)).toBe(1);
+  expect(studyStreak(records, new Date("2026-12-15T08:00:00+08:00"))).toBe(0);
 });

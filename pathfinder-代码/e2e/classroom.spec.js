@@ -31,6 +31,7 @@ test("teacher creates class, student joins later, invalid switch keeps membershi
     await expect(student.getByText(/Alpine Geometry/)).toBeVisible();
     await page.getByRole("button", { name: "Refresh class" }).click();
     await expect(page.getByText(learner.email)).toBeVisible();
+    await expect(page.getByText("73%", { exact: true })).toBeVisible();
     await page.getByText(learner.email).click();
     await expect(page.getByText("Exploring triangles", { exact: true })).toBeVisible();
     await expect(page.getByText("80%").first()).toBeVisible();

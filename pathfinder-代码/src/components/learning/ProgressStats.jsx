@@ -2,18 +2,18 @@ import React from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line } from "recharts";
 import { useLanguage } from "@/lib/LanguageContext";
+import { averageScore } from "@/lib/study-progress";
 
 export default function ProgressStats({ records, errors }) {
   const { t } = useLanguage();
-  const completedRecords = (records || []).filter(r => r.status === "completed" && r.basic_accuracy != null);
-  
-  const accuracyData = completedRecords.map(r => ({
+  const completedRecords = (records || []).filter(r => r.status === "completed");
+  const accuracyData = [...completedRecords].sort((a, b) => a.day_number - b.day_number).map(r => ({
     day: `D${r.day_number}`,
-    basic: r.basic_accuracy || 0,
-    advanced: r.advanced_accuracy || 0
+    basic: r.basic_accuracy ?? null,
+    advanced: r.advanced_accuracy ?? null,
   }));
 
-  const errorsByPoint = {};
+  const errorsByPoint = Object.create(null);
   (errors || []).forEach(e => {
     errorsByPoint[e.core_test_point] = (errorsByPoint[e.core_test_point] || 0) + 1;
   });
@@ -22,10 +22,8 @@ export default function ProgressStats({ records, errors }) {
     .slice(0, 8)
     .map(([point, count]) => ({ point: point.length > 15 ? point.slice(0, 15) + '...' : point, count }));
 
-  const totalBasicCorrect = completedRecords.reduce((s, r) => s + (r.basic_accuracy || 0), 0);
-  const totalAdvCorrect = completedRecords.reduce((s, r) => s + (r.advanced_accuracy || 0), 0);
-  const avgBasic = completedRecords.length ? Math.round(totalBasicCorrect / completedRecords.length) : 0;
-  const avgAdv = completedRecords.length ? Math.round(totalAdvCorrect / completedRecords.length) : 0;
+  const avgBasic = averageScore(completedRecords.map(r => r.basic_accuracy));
+  const avgAdv = averageScore(completedRecords.map(r => r.advanced_accuracy));
 
   return (
     <div className="space-y-6">
@@ -33,8 +31,8 @@ export default function ProgressStats({ records, errors }) {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           { label: t("stats.daysCompleted"), value: completedRecords.length, color: "text-slate-800" },
-          { label: t("stats.avgBasic"), value: `${avgBasic}%`, color: avgBasic >= 85 ? "text-emerald-600" : "text-amber-600" },
-          { label: t("stats.avgSprint"), value: `${avgAdv}%`, color: avgAdv >= 75 ? "text-emerald-600" : "text-amber-600" },
+          { label: t("stats.avgBasic"), value: avgBasic == null ? "—" : `${avgBasic}%`, color: avgBasic >= 85 ? "text-emerald-600" : "text-amber-600" },
+          { label: t("stats.avgSprint"), value: avgAdv == null ? "—" : `${avgAdv}%`, color: avgAdv >= 75 ? "text-emerald-600" : "text-amber-600" },
           { label: t("stats.totalErrors"), value: (errors || []).length, color: "text-red-500" },
         ].map((stat, i) => (
           <Card key={i} className="border-0 shadow-sm">

@@ -11,7 +11,7 @@ import {
 } from "../_shared/http.ts";
 
 import { finalContent, readReply, replySchema } from "./model-output.ts";
-import { gradeAnswers, gradingSchema, lessonSchema, questionSet, renderLesson } from "./lesson.ts";
+import { gradeAnswers, gradingSchema, learningPace, lessonSchema, questionSet, renderLesson } from "./lesson.ts";
 
 type JsonSchema = Record<string, unknown>;
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
@@ -442,7 +442,7 @@ async function createCheckIn(
   const { data: records, error: recordsError } = await serviceClient
     .from("check_in_records")
     .select(
-      "id, plan_id, day_number, date, scenario_type, status, content, basic_accuracy, generated_by_server",
+      "id, plan_id, day_number, date, scenario_type, status, content, basic_accuracy, overall_accuracy, generated_by_server",
     )
     .eq("owner_id", user.id)
     .eq("plan_id", planId)
@@ -483,13 +483,11 @@ async function createCheckIn(
     textValue(plan.full_plan_content, 30_000),
     nextDay,
   ) || `Day ${nextDay} of the learning plan.`;
-  if ((recentCompleted[0]?.basic_accuracy ?? 100) < 60) {
+  const pace = learningPace(recentCompleted);
+  if (pace === "consolidate") {
     dayContext +=
       "\nConsolidate the previous lesson instead of introducing new material.";
-  } else if (
-    recentCompleted.length === 2 &&
-    recentCompleted.every((record) => record.basic_accuracy >= 90)
-  ) {
+  } else if (pace === "accelerate") {
     dayContext +=
       "\nIncrease the pace slightly while preserving full explanations.";
   }
@@ -521,6 +519,7 @@ async function createCheckIn(
       created_by: user.email || user.id,
       plan_id: planId,
       day_number: nextDay,
+      date: today,
       scenario_type: scenarioType,
       content,
       status: "pending_answers",
@@ -622,7 +621,7 @@ async function gradeCheckIn(
       .limit(20),
     serviceClient
       .from("check_in_records")
-      .select("overall_accuracy")
+      .select("overall_accuracy,basic_accuracy")
       .eq("owner_id", user.id)
       .eq("plan_id", record.plan_id)
       .eq("status", "completed")
@@ -655,11 +654,10 @@ async function gradeCheckIn(
     ((grading.basic_correct + grading.advanced_correct) /
       (10 + advancedTotal)) * 100,
   );
-  const highAccuracyStreak = overallAccuracy >= 90 &&
-    (priorCompleted?.[0]?.overall_accuracy || 0) >= 90;
-  const adaptiveMessage = overallAccuracy < 60
+  const pace = learningPace([{ overall_accuracy: overallAccuracy }, ...(priorCompleted || [])]);
+  const adaptiveMessage = pace === "consolidate"
     ? "Accuracy below 60% - tomorrow will include a consolidation day."
-    : highAccuracyStreak
+    : pace === "accelerate"
     ? "Two consecutive days at 90%+ - the plan will accelerate."
     : "";
 

@@ -1,6 +1,7 @@
 import React from "react";
 import { base44 } from "@/api/base44Client";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { usePlanMistakes } from "@/hooks/use-plan-history";
 import { navigateToPage } from "@/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,11 +20,7 @@ export default function ErrorBook() {
 
   const { data: plan, isLoading: planLoading, isError: planError, refetch: reloadPlan } = useActivePlan();
 
-  const { data: errors = [], isLoading, isError, refetch } = useQuery({
-    queryKey: ['errors', plan?.id],
-    queryFn: () => base44.entities.ErrorBookEntry.filter({ plan_id: plan?.id }, '-created_date', 500),
-    enabled: !!plan,
-  });
+  const { data: errors = [], isLoading, isError, refetch } = usePlanMistakes(plan?.id, true);
 
   const [updating, setUpdating] = React.useState(null);
   const [failed, setFailed] = React.useState(false);
@@ -36,9 +33,10 @@ export default function ErrorBook() {
       const updated = await base44.entities.ErrorBookEntry.update(error.id, {
         review_completed: !error.review_completed,
       });
-      queryClient.setQueryData(["errors", plan.id], (entries) =>
-        Array.isArray(entries) ? entries.map((entry) => entry.id === error.id ? updated : entry) : entries);
-      void queryClient.invalidateQueries({ queryKey: ["error_book_graph", plan.id] });
+      await queryClient.cancelQueries({ queryKey: ["errors", plan.id] });
+      queryClient.setQueriesData({ queryKey: ["errors", plan.id] }, (entries) =>
+        Array.isArray(entries) ? entries.map((entry) => entry.id === error.id
+          ? { ...entry, review_completed: updated.review_completed } : entry) : entries);
     } catch {
       setFailed(true);
     } finally {

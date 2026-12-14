@@ -362,20 +362,30 @@ async function classroomRows(table, columns, studentIds) {
   return rows;
 }
 
-// Fetch metadata and counts only. The overview never needs private message
-// bodies, student answers or full lesson content.
-async function overviewRows(table, columns, filters = {}) {
+// Use a stable secondary order when a whole batch shares one timestamp.
+async function pagedRows(buildQuery) {
   const rows = [];
   for (let offset = 0; ; offset += 500) {
-    const query = applyFilters(supabase.from(table).select(columns), filters);
-    const page = unwrap(await query.order("created_at", { ascending: false })
-      .order("id").range(offset, offset + 499));
+    const page = unwrap(await buildQuery().range(offset, offset + 499));
     rows.push(...page);
     if (page.length < 500) return rows;
   }
 }
 
+function overviewRows(table, columns, filters = {}, sort = "-created_date") {
+  return pagedRows(() => applySort(applyFilters(supabase.from(table).select(columns), filters), sort));
+}
+
 export const operations = {
+  async planProgress(planId) {
+    return overviewRows("check_in_records",
+      "id,day_number,date,status,basic_accuracy,advanced_accuracy,overall_accuracy",
+      { plan_id: planId }, "-day_number");
+  },
+  async planMistakes(planId, details = false) {
+    const columns = details ? "*" : "id,core_test_point,review_completed";
+    return overviewRows("error_book_entries", columns, { plan_id: planId });
+  },
   async getAdminOverview() {
     const [profiles, plans, completed, conversations] = await Promise.all([
       overviewRows("profiles", "id,email"),
@@ -416,8 +426,9 @@ export const operations = {
     }));
     return rows[0] ? normalizeRow(rows[0]) : null;
   },
-  async listDirectMessageThreads() {
-    const rows = unwrap(await supabase.rpc("list_direct_message_threads"));
+  async listDirectMessageThreads(signal) {
+    const rows = await pagedRows(() => supabase.rpc("list_direct_message_threads")
+      .order("last_message_at", { ascending: false }).order("thread_id").abortSignal(signal));
     return rows.map(normalizeRow);
   },
   async getOrCreateDirectThread(userId) {
@@ -425,12 +436,18 @@ export const operations = {
       target_user_id: userId,
     }));
   },
-  async listDirectMessages(threadId) {
-    const rows = unwrap(await supabase
-      .from("direct_messages")
-      .select("*")
-      .eq("thread_id", threadId)
-      .order("created_at", { ascending: true }));
+  async listDirectMessages(threadId, signal) {
+    // A single ascending query silently drops the newest messages when the
+    // conversation exceeds the API row limit. Keep the identity as a cursor.
+    const rows = [];
+    for (;;) {
+      let query = supabase.from("direct_messages").select("*")
+        .eq("thread_id", threadId).order("id").limit(500).abortSignal(signal);
+      if (rows.length) query = query.gt("id", rows.at(-1).id);
+      const page = unwrap(await query);
+      rows.push(...page);
+      if (page.length < 500) break;
+    }
     return rows.map(normalizeRow);
   },
   async sendDirectMessage(threadId, content) {
@@ -445,20 +462,29 @@ export const operations = {
       target_thread_id: threadId,
     }));
   },
-  subscribeToDirectMessages(threadId, callback) {
+  subscribeToDirectMessages(userId, refresh, setConnected) {
+    // The SELECT policy restricts changes to the authenticated participant.
+    // Listen even before a thread exists, then reload through the normal RPC.
     const channel = supabase
-      .channel(`direct-messages:${threadId}:${crypto.randomUUID()}`)
+      .channel(`direct-messages:${userId}:${crypto.randomUUID()}`)
       .on(
         "postgres_changes",
         {
           event: "INSERT",
           schema: "public",
           table: "direct_messages",
-          filter: `thread_id=eq.${threadId}`,
         },
-        (payload) => callback(normalizeRow(payload.new)),
+        (payload) => refresh(payload.new.thread_id),
       )
-      .subscribe();
+      .on("system", {}, ({ extension, status }) => {
+        if (extension !== "postgres_changes") return;
+        setConnected(status === "ok");
+        // Channel join can complete before database changes begin streaming.
+        if (status === "ok") refresh(null);
+      })
+      .subscribe((status) => {
+        if (status !== "SUBSCRIBED") setConnected(false);
+      });
 
     return () => {
       void supabase.removeChannel(channel);

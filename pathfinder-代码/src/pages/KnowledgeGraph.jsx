@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { base44 } from "@/api/base44Client";
-import { useQuery } from "@tanstack/react-query";
+import { usePlanMistakes } from "@/hooks/use-plan-history";
 import { Network, X, Info, BookOpen } from "lucide-react";
 import { useActivePlan } from "@/hooks/use-active-plan";
 import { useLanguage } from "@/lib/LanguageContext";
@@ -11,10 +10,9 @@ function getColor(count, t) {
   return { fill: "#3b82f6", stroke: "#60a5fa", label: t("graph.observedOnce") };
 }
 
-function computePositions(nodes, W, H) {
-  if (!nodes.length) return [];
+function computePositions(sorted, W, H) {
+  if (!sorted.length) return [];
   const cx = W / 2, cy = H / 2;
-  const sorted = [...nodes].sort((a, b) => b.count - a.count);
 
   if (sorted.length === 1) return [{ ...sorted[0], x: cx, y: cy, r: 36 }];
 
@@ -23,9 +21,8 @@ function computePositions(nodes, W, H) {
 
   sorted.forEach((n, i) => {
     const isInner = i < innerCount;
-    const groupNodes = isInner ? sorted.slice(0, innerCount) : sorted.slice(innerCount);
     const groupIndex = isInner ? i : i - innerCount;
-    const groupLen = groupNodes.length;
+    const groupLen = isInner ? innerCount : sorted.length - innerCount;
     const radius = isInner
       ? Math.min(W, H) * (sorted.length > 6 ? 0.17 : 0.2)
       : Math.min(W, H) * (sorted.length > 10 ? 0.38 : 0.32);
@@ -41,32 +38,26 @@ function computePositions(nodes, W, H) {
 
 export default function KnowledgeGraph() {
   const { t } = useLanguage();
-  const [selected, setSelected] = useState(null);
+  const [selectedLabel, setSelectedLabel] = useState(null);
+  const [offset, setOffset] = useState(0);
   const [dims, setDims] = useState({ w: 800, h: 560 });
   const containerRef = useRef(null);
 
-
   const { data: plan, isLoading: planLoading, isError: planError, refetch: refreshPlan } = useActivePlan();
 
-  const { data: errors = [], isLoading, isError, refetch } = useQuery({
-    queryKey: ["error_book_graph", plan?.id],
-    queryFn: () => base44.entities.ErrorBookEntry.filter(
-      { plan_id: plan.id },
-      "-error_count",
-      300,
-    ),
-    enabled: !!plan?.id,
-  });
+  const { data: errors = [], isLoading, isError, refetch } = usePlanMistakes(plan?.id, true);
 
   const nodes = useMemo(() => {
     const map = Object.create(null);
     errors.forEach(e => {
       const k = e.core_test_point || t("graph.uncategorized");
-      if (!map[k]) map[k] = { label: k, count: 0, entries: [] };
+      if (!map[k]) map[k] = { label: k, count: 0, entries: [], dates: new Set() };
       map[k].count += (e.error_count || 1);
       map[k].entries.push(e);
+      if (e.error_date) map[k].dates.add(e.error_date);
+      else if (e.day_number != null) map[k].dates.add("day:" + e.day_number);
     });
-    return Object.values(map);
+    return Object.values(map).sort((a, b) => b.count - a.count);
   }, [errors, t]);
 
   const hasNodes = nodes.length > 0;
@@ -84,22 +75,31 @@ export default function KnowledgeGraph() {
     return () => observer.disconnect();
   }, [hasNodes]);
 
-  const positioned = useMemo(() => computePositions(nodes, dims.w, dims.h), [nodes, dims]);
+  // Render a readable group at a time. Connecting every pair of topics
+  // can produce thousands of overlapping SVG lines on long plans.
+  const groupSize = dims.w < 500 ? 6 : 12;
+  const pageCount = Math.max(1, Math.ceil(nodes.length / groupSize));
+  const page = Math.min(Math.floor(offset / groupSize), pageCount - 1);
+  const start = page * groupSize;
+  const positioned = useMemo(() => computePositions(
+    nodes.slice(start, start + groupSize), dims.w, dims.h,
+  ), [nodes, dims, start, groupSize]);
+  const selected = positioned.find((node) => node.label === selectedLabel);
+  const changeGroup = (next) => {
+    setSelectedLabel(null);
+    setOffset(next * groupSize);
+  };
 
   const edges = useMemo(() => {
     const result = [];
     for (let i = 0; i < positioned.length; i++) {
       for (let j = i + 1; j < positioned.length; j++) {
-        const evidenceKey = (entry) =>
-          entry.error_date || (entry.day_number != null ? `day:${entry.day_number}` : null);
-        const dI = new Set(
-          (positioned[i].entries || []).map(evidenceKey).filter(Boolean),
-        );
-        const shared = (positioned[j].entries || []).some((entry) => {
-          const key = evidenceKey(entry);
-          return key != null && dI.has(key);
-        });
-        if (shared) result.push([i, j]);
+        for (const date of positioned[i].dates) {
+          if (positioned[j].dates.has(date)) {
+            result.push([i, j]);
+            break;
+          }
+        }
       }
     }
     return result;
@@ -171,6 +171,15 @@ export default function KnowledgeGraph() {
               ref={containerRef}
               className="w-full min-w-0 lg:flex-1 bg-slate-800/40 border border-slate-700/50 rounded-2xl overflow-hidden"
             >
+              {pageCount > 1 && (
+                <div className="flex items-center justify-between gap-2 border-b border-slate-700 px-3 py-2 text-sm">
+                  <button disabled={!page} className="min-h-10 px-2 disabled:opacity-40"
+                    onClick={() => changeGroup(page - 1)}>{t("graph.previous")}</button>
+                  <span role="status">{page + 1} / {pageCount}</span>
+                  <button disabled={page + 1 === pageCount} className="min-h-10 px-2 disabled:opacity-40"
+                    onClick={() => changeGroup(page + 1)}>{t("graph.next")}</button>
+                </div>
+              )}
               <svg width="100%" height={dims.h} viewBox={`0 0 ${dims.w} ${dims.h}`}>
                 <defs>
                   <filter id="blur-glow">
@@ -211,9 +220,9 @@ export default function KnowledgeGraph() {
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
-                          setSelected(isSelected ? null : n);
+                          setSelectedLabel(isSelected ? null : n.label);
                         }
-                      }} onClick={() => setSelected(isSelected ? null : n)} className="cursor-pointer">
+                      }} onClick={() => setSelectedLabel(isSelected ? null : n.label)} className="cursor-pointer">
                       {/* Glow */}
                       <circle cx={n.x} cy={n.y} r={n.r + 18} fill={`url(#ng${i})`} />
                       {/* Node body */}
@@ -250,7 +259,7 @@ export default function KnowledgeGraph() {
               <div className="w-full lg:w-72 break-words bg-slate-800/60 border border-slate-700/50 rounded-2xl p-5 self-start sticky top-24 shrink-0">
                 <div className="flex items-start justify-between mb-4">
                   <h3 className="font-bold text-white leading-snug pr-2">{selected.label}</h3>
-                  <button aria-label={t("common.dismiss")} onClick={() => setSelected(null)} className="text-slate-500 hover:text-white shrink-0">
+                  <button aria-label={t("common.dismiss")} onClick={() => setSelectedLabel(null)} className="text-slate-500 hover:text-white shrink-0">
                     <X className="w-4 h-4" />
                   </button>
                 </div>

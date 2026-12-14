@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Bell, Flame, Zap, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
-import { format } from "date-fns";
+import { checkInDay } from "@/lib/study-progress";
 import { useAuth } from "@/lib/AuthContext";
 import { useLanguage } from "@/lib/LanguageContext";
 
@@ -13,7 +13,7 @@ export default function DailyReminder({ records }) {
   const [notifEnabled, setNotifEnabled] = useState(false);
 
   useEffect(() => {
-    const today = format(new Date(), "yyyy-MM-dd");
+    const today = checkInDay();
     const key = `daily_reminder_dismissed_${user.id}_${today}`;
     const done = records.some((record) => record.status === "completed" && record.date === today);
     let dismissed = false;
@@ -26,7 +26,7 @@ export default function DailyReminder({ records }) {
   }, [user.id, records]);
 
   const dismiss = () => {
-    const today = format(new Date(), "yyyy-MM-dd");
+    const today = checkInDay();
     try {
       localStorage.setItem(`daily_reminder_dismissed_${user.id}_${today}`, "1");
     } catch { /* still dismiss the notice in the current view */ }

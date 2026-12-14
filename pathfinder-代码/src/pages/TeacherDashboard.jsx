@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/lib/AuthContext";
 import { useLanguage } from "@/lib/LanguageContext";
+import { averageScore, overallScore, studyStreak } from "@/lib/study-progress";
 
 function AccuracyPill({ value, label }) {
   if (value == null) return null;
@@ -18,17 +19,11 @@ function StudentCard({ email, plans, records }) {
   const [expanded, setExpanded] = useState(false);
   const completedDays = records.filter(r => r.status === 'completed').length;
   const activePlan = plans.find(p => p.status === 'active');
-  const recentRecords = records.filter(r => r.status === 'completed' && r.basic_accuracy != null)
-    .sort((a, b) => b.day_number - a.day_number).slice(0, 5);
-  const avgBasic = recentRecords.length
-    ? Math.round(recentRecords.reduce((s, r) => s + r.basic_accuracy, 0) / recentRecords.length) : null;
-
-  const sorted = [...records.filter(r => r.status === 'completed')].sort((a, b) => b.day_number - a.day_number);
-  let streak = 0;
-  for (let i = 0; i < sorted.length; i++) {
-    if (sorted[i].day_number === (sorted[0]?.day_number - i)) streak++;
-    else break;
-  }
+  // The class query returns newest first across all plans. Day numbers reset
+  // on a new plan and cannot be used to sort sessions from different plans.
+  const recentRecords = records.filter(r => r.status === 'completed' && overallScore(r) != null).slice(0, 5);
+  const recentAverage = averageScore(recentRecords.map(overallScore));
+  const streak = studyStreak(records);
 
   return (
     <div className="border border-slate-100 rounded-xl overflow-hidden hover:border-slate-200 transition-colors">
@@ -44,7 +39,7 @@ function StudentCard({ email, plans, records }) {
               {activePlan && <span className="text-xs text-slate-500">📘 {activePlan.program_name}</span>}
               <span className="text-xs text-emerald-600 font-medium">✅ {t("teacher.days", { count: completedDays })}</span>
               {streak > 1 && <span className="text-xs text-orange-500 font-medium">🔥 {t("teacher.streak", { count: streak })}</span>}
-              {avgBasic != null && <AccuracyPill value={avgBasic} label={t("teacher.average")} />}
+              {recentAverage != null && <AccuracyPill value={recentAverage} label={t("teacher.average")} />}
             </div>
           </div>
         </div>
@@ -191,11 +186,7 @@ export default function TeacherDashboard() {
     : students;
 
   const totalCompleted = myRecords.filter(r => r.status === 'completed').length;
-  const avgOverall = (() => {
-    const withAcc = myRecords.filter(r => r.basic_accuracy != null);
-    if (!withAcc.length) return null;
-    return Math.round(withAcc.reduce((s, r) => s + r.basic_accuracy, 0) / withAcc.length);
-  })();
+  const avgOverall = averageScore(myRecords.filter(r => r.status === 'completed').map(overallScore));
 
   const tabs = [
     { id: "students", label: t("teacher.myStudents"), icon: Users },

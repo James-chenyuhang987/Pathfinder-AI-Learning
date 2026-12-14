@@ -1,8 +1,18 @@
-import { compareAnswer, gradeAnswers, lessonSchema, questionSet, renderLesson } from "./lesson.ts";
+import { compareAnswer, gradeAnswers, learningPace, lessonSchema, questionSet, renderLesson } from "./lesson.ts";
 
 function assert(condition: unknown, message: string) {
   if (!condition) throw new Error(message);
 }
+
+Deno.test("the next lesson follows the overall score shown in the report", () => {
+  const mixed = { basic_accuracy: 80, overall_accuracy: 53 };
+  const high = { basic_accuracy: 90, overall_accuracy: 93 };
+  assert(learningPace([]) === "normal", "A new plan should not accelerate");
+  assert(learningPace([mixed, high]) === "consolidate", "A low total requires consolidation");
+  assert(learningPace([high]) === "normal", "One high score is insufficient");
+  assert(learningPace([high, { basic_accuracy: 100, overall_accuracy: 67 }]) === "normal", "High basic scores alone are insufficient");
+  assert(learningPace([high, { basic_accuracy: 90 }]) === "accelerate", "Legacy lessons should use basic accuracy");
+});
 
 function rejects(fn: () => unknown) {
   try { fn(); } catch { return; }

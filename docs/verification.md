@@ -1,10 +1,25 @@
 # Pathfinder 本机验收记录
 
-2026 年 12 月 14 日完成。验收对象为本机工作区的生产模式构建，连接本机 Supabase、Deno 服务、Mailpit 和 Ollama。测试账号使用随机的 `@example.test` 地址。验收后复查，测试账户和恢复邮件都已清理。
+验收对象为本机工作区的生产模式构建，连接本机 Supabase、Deno 服务、Mailpit 和 Ollama。测试账号使用随机的 `@example.test` 地址。
 
-[产品计划与设计参考](product-plan.md) · [启动与部署](../README.md) · [登录排查](authentication-troubleshooting.md)
+[更新日志](../CHANGELOG.md) · [产品计划与设计参考](product-plan.md) · [启动与部署](../README.md) · [登录排查](authentication-troubleshooting.md)
 
-## 结果
+## 2026-12-15 回归复测
+
+本轮共 **124 项通过**，包括 84 项 Vitest、9 项 Deno 和 31 项 Chromium 测试。浏览器测试包含 4 项本机模型场景，未跳过任何用例。Node.js 22.24.0 和 26.9.0 均通过 `npm run check`，相同用例只计一次。
+
+| 复测范围 | 结果 |
+| --- | --- |
+| [私信](../pathfinder-代码/e2e/messages.spec.js) | 首条私信和未读数自动出现。阻断实时连接后能补收，切换会话保留草稿。加载 1,001 条历史消息后仍可发送并在刷新后看到新消息。 |
+| [学习进度](../pathfinder-代码/e2e/progress.spec.js) | 101 节课、501 条错题均完整计入。验证旧成绩回退、无评分状态、资料加载失败后重试，以及 360 像素宽度下分组查看 13 个知识点。 |
+| [成绩与难度](../supabase/functions/ai/lesson_test.ts) | 复习课不拉低进阶平均分。综合成绩低于 60% 时提示巩固，连续两课达到 90% 才加速。另测了教师端综合平均分和 UTC 日期边界。 |
+| [后端及模型](../pathfinder-代码/scripts/check-backend.mjs) | `npm run test:backend` 和 `npm run test:model` 另计，均通过。覆盖真实注册、退出重登、班级与私信权限、模型回复、出题、批改和重复提交。 |
+
+本次只验证本地构建。生产 OAuth、邮件投递和托管模型仍需按照文末的发布前核对项验证。
+
+## 2026-12-14 首次验收
+
+当日验收后复查，测试账户和恢复邮件都已清理。下表、浏览器明细和页面截图保留当日结果。
 
 | 检查 | 结果 | 核验范围 |
 | --- | --- | --- |
