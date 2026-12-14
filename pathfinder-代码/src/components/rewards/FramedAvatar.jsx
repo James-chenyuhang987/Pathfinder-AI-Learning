@@ -64,8 +64,8 @@ export function FramedAvatar({
   frameId,
   initials,
   size = "lg",
-  className,
-  innerClassName,
+  className = "",
+  innerClassName = "",
 }) {
   const presentation = AVATAR_FRAME_PRESENTATIONS[frameId];
   const sizeClasses = SIZE_CLASSES[size] || SIZE_CLASSES.lg;

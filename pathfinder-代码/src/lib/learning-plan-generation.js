@@ -5,6 +5,8 @@ import {
 } from "@/components/learning/PromptEngine";
 import {
   PLAN_AUDIT_JSON_SCHEMA,
+  PLAN_DRAFT_JSON_SCHEMA,
+  parsePlanDraftResponse,
   parsePlanAuditResponse,
 } from "@/lib/llm-responses";
 import { activateProvisionedPlan } from "@/lib/learning-plans";
@@ -47,7 +49,7 @@ function draftStorageKey(userId) {
 }
 
 function mergeDraftForm(userId, form, changedFields) {
-  const existing = getSetupDraft(userId);
+  const existing = getSetupDraft(userId, false);
   const mergedForm = existing ? { ...existing.form } : { ...form };
   changedFields.forEach((field) => {
     mergedForm[field] = form[field];
@@ -58,13 +60,12 @@ function mergeDraftForm(userId, form, changedFields) {
 function readStoredJson(key) {
   const storage = getBrowserStorage();
   if (!storage) return null;
-  const value = storage.getItem(key);
-  if (!value) return null;
   try {
-    return JSON.parse(value);
+    const value = storage.getItem(key);
+    return value ? JSON.parse(value) : null;
   } catch (error) {
     console.warn(`Discarding invalid saved Pathfinder state for ${key}.`, error);
-    storage.removeItem(key);
+    removeStoredValue(key);
     return null;
   }
 }
@@ -169,9 +170,9 @@ function errorMessage(error, stage) {
   return `${stageLabel} failed: ${detail}`;
 }
 
-async function findPlan(planId) {
+async function findPlan(planId, userId) {
   if (!planId) return null;
-  const plans = await base44.entities.LearningPlan.filter({ id: planId }, null, 1);
+  const plans = await base44.entities.LearningPlan.filter({ id: planId, owner_id: userId }, null, 1);
   return plans[0] || null;
 }
 
@@ -188,9 +189,10 @@ async function executeGeneration(userId) {
 
     if (!state.logicResult) {
       setGenerationStage(userId, "logic");
-      const logicResult = await base44.integrations.Core.InvokeLLM({
+      const logicResult = parsePlanDraftResponse(await base44.integrations.Core.InvokeLLM({
         prompt: buildLogicPlannerPrompt(state.formData),
-      });
+        response_json_schema: PLAN_DRAFT_JSON_SCHEMA,
+      }, userId));
       persistGeneration(userId, { logicResult });
     }
 
@@ -201,14 +203,21 @@ async function executeGeneration(userId) {
         await base44.integrations.Core.InvokeLLM({
           prompt: buildPlanAuditorPrompt(state.formData, state.logicResult),
           response_json_schema: PLAN_AUDIT_JSON_SCHEMA,
-        }),
+        }, userId),
       );
+      if (!auditResult.audit_passed) {
+        throw Object.assign(new Error("This schedule cannot cover the goals."), {
+          code: "infeasible", issue: auditResult.issues.find((item) => item.trim())?.trim().slice(0, 350),
+        });
+      }
       persistGeneration(userId, { auditResult });
     }
 
     setGenerationStage(userId, "save");
     state = getLearningPlanGeneration(userId);
-    let plan = await findPlan(state.planId);
+    const account = await base44.auth.me();
+    if (account.id !== userId) throw new Error("Sign in to the original account to finish this plan.");
+    let plan = await findPlan(state.planId, userId);
     if (!plan) {
       plan = await base44.entities.LearningPlan.create({
         id: state.planId,
@@ -217,7 +226,7 @@ async function executeGeneration(userId) {
         current_day: 1,
         current_phase: "intensive",
         status: "provisioning",
-      });
+      }, userId);
       persistGeneration(userId, { planId: plan.id });
     } else if (plan.status === "generation_failed") {
       plan = await base44.entities.LearningPlan.update(plan.id, { status: "provisioning" });
@@ -225,7 +234,7 @@ async function executeGeneration(userId) {
 
     state = getLearningPlanGeneration(userId);
     const existingRecords = await base44.entities.CheckInRecord.filter(
-      { plan_id: plan.id, day_number: 1 },
+      { plan_id: plan.id, owner_id: userId, day_number: 1 },
       null,
       1,
     );
@@ -258,9 +267,9 @@ async function executeGeneration(userId) {
     await new Promise((resolve) => globalThis.setTimeout(resolve, FAILURE_SETTLE_DELAY_MS));
     if (pageIsUnloading) return;
     const state = getLearningPlanGeneration(userId);
-    if (state.planId) {
+    if (state.planId && error.code !== "account_changed") {
       try {
-        const plan = await findPlan(state.planId);
+        const plan = await findPlan(state.planId, userId);
         if (plan && plan.status !== "active") {
           await base44.entities.LearningPlan.update(plan.id, { status: "generation_failed" });
         }
@@ -271,6 +280,8 @@ async function executeGeneration(userId) {
     persistGeneration(userId, {
       status: "failed",
       error: errorMessage(error, state.currentStage),
+      issue: error.code === "infeasible" ? error.issue : null,
+      errorKey: error.code === "infeasible" ? "setup.infeasible" : "setup.retryHint",
     });
   }
 }
@@ -347,7 +358,8 @@ export function startLearningPlanGeneration(
       return false;
     }
     return withBrowserLock(`${DRAFT_LOCK_PREFIX}${userId}`, () => {
-      const mergedFormData = mergeDraftForm(userId, formData, changedFields);
+      const dirty = [...changedFields, ...(pendingDraft(userId)?.changedFields || [])];
+      const mergedFormData = mergeDraftForm(userId, formData, dirty);
       const formIssues = setupFormIssues(mergedFormData);
       if (formIssues.length) {
         throw new Error(`Review your setup details: ${formIssues.join(" ")}`);
@@ -411,8 +423,25 @@ export async function resetLearningPlanGeneration(userId) {
   });
 }
 
-export function getSetupDraft(userId) {
+// A reload can interrupt a queued Web Lock. Keep a tab-local snapshot until
+// that exact edit has been merged into the shared cross-tab draft.
+function pendingDraft(userId, value = undefined) {
+  const key = draftStorageKey(userId) + ":pending";
+  try {
+    if (value === null) return sessionStorage.removeItem(key);
+    if (value) return sessionStorage.setItem(key, JSON.stringify(value));
+    return JSON.parse(sessionStorage.getItem(key) || "null");
+  } catch {
+    return null;
+  }
+}
+
+export function getSetupDraft(userId, includePending = true) {
   if (!userId) return null;
+  const pending = includePending && pendingDraft(userId);
+  if (pending?.form && Array.isArray(pending.changedFields)) {
+    return { ...pending, form: mergeDraftForm(userId, pending.form, pending.changedFields) };
+  }
   const draft = readStoredJson(draftStorageKey(userId));
   if (!draft || draft.version !== 1 || typeof draft.form !== "object") return null;
   return draft;
@@ -425,26 +454,38 @@ export function saveSetupDraft(userId, {
   stepChanged = true,
 }) {
   if (!userId) throw new Error("Authentication is required to save a learning plan draft.");
+  const revision = crypto.randomUUID();
+  const previous = pendingDraft(userId);
+  // A field recovered after a reload still needs to be committed, even if
+  // the user's next action only advances the wizard without editing it.
+  const dirty = [...new Set([...(previous?.changedFields || []), ...changedFields])];
+  const moved = stepChanged || Boolean(previous?.stepChanged);
+  pendingDraft(userId, { version: 1, form, step, revision, changedFields: dirty, stepChanged: moved });
   return withBrowserLock(`${DRAFT_LOCK_PREFIX}${userId}`, () => {
     const generation = readStoredJson(generationStorageKey(userId));
     if (generation?.status === "running" || generation?.status === "completed") {
       return null;
     }
-    const nextForm = mergeDraftForm(userId, form, changedFields);
-    const existing = getSetupDraft(userId);
-    return writeStoredJson(draftStorageKey(userId), {
+    const nextForm = mergeDraftForm(userId, form, dirty);
+    const existing = getSetupDraft(userId, false);
+    const warning = writeStoredJson(draftStorageKey(userId), {
       version: 1,
       form: nextForm,
-      step: !existing || stepChanged ? step : existing.step,
+      step: !existing || moved ? step : existing.step,
       updatedAt: new Date().toISOString(),
     });
+    if (!warning && pendingDraft(userId)?.revision === revision) pendingDraft(userId, null);
+    return warning;
   });
 }
 
 export function clearSetupDraft(userId) {
   return withBrowserLock(
     `${DRAFT_LOCK_PREFIX}${userId}`,
-    () => removeStoredValue(draftStorageKey(userId)),
+    () => {
+      pendingDraft(userId, null);
+      return removeStoredValue(draftStorageKey(userId));
+    },
   );
 }
 

@@ -1,24 +1,21 @@
 import React from "react";
-import { useQuery } from "@tanstack/react-query";
 import { navigateToPage } from "@/utils";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, BookOpen } from "lucide-react";
 import ContentDisplay from "../components/learning/ContentDisplay";
-import {
-  ACTIVE_PLANS_QUERY_KEY,
-  fetchActivePlans,
-  selectActivePlan,
-} from "@/lib/learning-plans";
+import { useActivePlan } from "@/hooks/use-active-plan";
 import { useLanguage } from "@/lib/LanguageContext";
 
 export default function PlanView() {
   const { formatDate, t } = useLanguage();
-  const { data: plans, isLoading } = useQuery({
-    queryKey: ACTIVE_PLANS_QUERY_KEY,
-    queryFn: () => fetchActivePlans(),
-    initialData: []
-  });
-  const plan = selectActivePlan(plans);
+  const { data: plan, isLoading, isError: planError, refetch } = useActivePlan();
+
+  if (planError) return (
+    <div className="space-y-3 p-8 text-center">
+      <p role="alert">{t("learning.loadFailed")}</p>
+      <Button onClick={() => refetch()}>{t("auth.retry")}</Button>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-slate-50">

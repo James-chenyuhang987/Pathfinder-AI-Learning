@@ -4,3 +4,7 @@ pathfinder-代码/.env
 pathfinder-代码/.env.*
 !pathfinder-代码/.env.example
 supabase/.temp/
+pathfinder-代码/test-results/
+pathfinder-代码/playwright-report/
+pathfinder-代码/.local-preview/
+supabase/.branches/

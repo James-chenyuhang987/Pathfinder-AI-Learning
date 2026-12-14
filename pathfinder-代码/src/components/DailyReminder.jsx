@@ -1,47 +1,35 @@
 import React, { useState, useEffect } from "react";
-import { base44 } from "@/api/base44Client";
 import { Bell, Flame, Zap, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { format } from "date-fns";
-import { fetchActivePlan } from "@/lib/learning-plans";
+import { useAuth } from "@/lib/AuthContext";
 import { useLanguage } from "@/lib/LanguageContext";
 
-export default function DailyReminder() {
+export default function DailyReminder({ records }) {
+  const { user } = useAuth();
   const { t } = useLanguage();
   const [show, setShow] = useState(false);
   const [notifEnabled, setNotifEnabled] = useState(false);
 
   useEffect(() => {
     const today = format(new Date(), "yyyy-MM-dd");
-    const key = `daily_reminder_dismissed_${today}`;
-    if (localStorage.getItem(key)) return;
-
-    const check = async () => {
-      try {
-        const activePlan = await fetchActivePlan();
-        if (!activePlan) return;
-        const todayRecords = await base44.entities.CheckInRecord.filter({
-          plan_id: activePlan.id,
-          date: today,
-        });
-        const completed = todayRecords.filter(r => r.status === "completed");
-        if (completed.length === 0) setShow(true);
-      } catch (error) {
-        console.error("Failed to load daily reminder:", error);
-      }
-    };
-    check();
+    const key = `daily_reminder_dismissed_${user.id}_${today}`;
+    const done = records.some((record) => record.status === "completed" && record.date === today);
+    let dismissed = false;
+    try { dismissed = Boolean(localStorage.getItem(key)); } catch { /* optional browser preference */ }
+    setShow(!done && !dismissed);
 
     if ("Notification" in window) {
       setNotifEnabled(Notification.permission === "granted");
     }
-  }, []);
+  }, [user.id, records]);
 
   const dismiss = () => {
     const today = format(new Date(), "yyyy-MM-dd");
-    localStorage.setItem(`daily_reminder_dismissed_${today}`, "1");
+    try {
+      localStorage.setItem(`daily_reminder_dismissed_${user.id}_${today}`, "1");
+    } catch { /* still dismiss the notice in the current view */ }
     setShow(false);
   };
 
@@ -63,7 +51,7 @@ export default function DailyReminder() {
       {/* Animated glow line */}
       <div className="absolute top-0 left-0 right-0 h-0.5 bg-gradient-to-r from-transparent via-amber-400/60 to-transparent" />
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="w-11 h-11 bg-gradient-to-br from-amber-400 to-orange-500 rounded-xl flex items-center justify-center flex-shrink-0 shadow-md shadow-amber-500/30">
           <Flame className="w-5 h-5 text-white" />
         </div>
@@ -80,12 +68,10 @@ export default function DailyReminder() {
               <Bell className="w-3 h-3" />{t("reminder.enable")}
             </button>
           )}
-          <Link to={createPageUrl("DailyCheckIn")}>
-            <Button size="sm" className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white h-8 text-xs font-bold shadow-md shadow-amber-500/30 border-0">
+          <Link to={createPageUrl("DailyCheckIn")} className="inline-flex items-center rounded-md px-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white h-8 text-xs font-bold shadow-md shadow-amber-500/30 border-0">
               <Zap className="w-3.5 h-3.5 mr-1" />{t("reminder.goNow")}
-            </Button>
           </Link>
-          <button onClick={dismiss} className="text-slate-400 hover:text-slate-600 p-1">
+          <button aria-label={t("common.dismiss")} onClick={dismiss} className="text-slate-400 hover:text-slate-600 p-1">
             <X className="w-4 h-4" />
           </button>
         </div>

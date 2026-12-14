@@ -2,11 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
 import { Network, X, Info, BookOpen } from "lucide-react";
-import {
-  ACTIVE_PLANS_QUERY_KEY,
-  fetchActivePlans,
-  selectActivePlan,
-} from "@/lib/learning-plans";
+import { useActivePlan } from "@/hooks/use-active-plan";
 import { useLanguage } from "@/lib/LanguageContext";
 
 function getColor(count, t) {
@@ -49,25 +45,10 @@ export default function KnowledgeGraph() {
   const [dims, setDims] = useState({ w: 800, h: 560 });
   const containerRef = useRef(null);
 
-  useEffect(() => {
-    const update = () => {
-      if (containerRef.current) {
-        const rect = containerRef.current.getBoundingClientRect();
-        setDims({ w: rect.width || 800, h: Math.max(460, window.innerHeight - 240) });
-      }
-    };
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
 
-  const { data: plans = [] } = useQuery({
-    queryKey: ACTIVE_PLANS_QUERY_KEY,
-    queryFn: () => fetchActivePlans(),
-  });
-  const plan = selectActivePlan(plans);
+  const { data: plan, isLoading: planLoading, isError: planError, refetch: refreshPlan } = useActivePlan();
 
-  const { data: errors = [], isLoading } = useQuery({
+  const { data: errors = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["error_book_graph", plan?.id],
     queryFn: () => base44.entities.ErrorBookEntry.filter(
       { plan_id: plan.id },
@@ -78,7 +59,7 @@ export default function KnowledgeGraph() {
   });
 
   const nodes = useMemo(() => {
-    const map = {};
+    const map = Object.create(null);
     errors.forEach(e => {
       const k = e.core_test_point || t("graph.uncategorized");
       if (!map[k]) map[k] = { label: k, count: 0, entries: [] };
@@ -87,6 +68,21 @@ export default function KnowledgeGraph() {
     });
     return Object.values(map);
   }, [errors, t]);
+
+  const hasNodes = nodes.length > 0;
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!hasNodes || !container) return;
+    const update = () => {
+      const width = Math.max(240, container.clientWidth);
+      const height = Math.max(300, Math.min(580, width * 0.92));
+      setDims({ w: width, h: height });
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [hasNodes]);
 
   const positioned = useMemo(() => computePositions(nodes, dims.w, dims.h), [nodes, dims]);
 
@@ -150,7 +146,12 @@ export default function KnowledgeGraph() {
       </div>
 
       <div className="max-w-6xl mx-auto px-4 py-6">
-        {isLoading ? (
+        {planError || isError ? (
+          <div className="p-8 text-center text-white">
+            <p role="alert">{t("learning.loadFailed")}</p>
+            <button className="mt-3 rounded-lg border p-2" onClick={() => planError ? refreshPlan() : refetch()}>{t("auth.retry")}</button>
+          </div>
+        ) : planLoading || isLoading ? (
           <div className="flex flex-col items-center justify-center h-96 gap-3">
             <div className="w-8 h-8 border-2 border-cyan-500 border-t-transparent rounded-full animate-spin" />
             <p className="text-slate-400 text-sm">{t("graph.building")}</p>
@@ -164,11 +165,11 @@ export default function KnowledgeGraph() {
             <p className="text-slate-600 text-sm">{t("graph.emptyDescription")}</p>
           </div>
         ) : (
-          <div className="flex gap-6 items-start">
+          <div className="flex flex-col items-start gap-6 lg:flex-row">
             {/* SVG Graph */}
             <div
               ref={containerRef}
-              className="flex-1 bg-slate-800/40 border border-slate-700/50 rounded-2xl overflow-hidden"
+              className="w-full min-w-0 lg:flex-1 bg-slate-800/40 border border-slate-700/50 rounded-2xl overflow-hidden"
             >
               <svg width="100%" height={dims.h} viewBox={`0 0 ${dims.w} ${dims.h}`}>
                 <defs>
@@ -206,7 +207,13 @@ export default function KnowledgeGraph() {
                   const isSelected = selected?.label === n.label;
                   const isDimmed = selected && !isSelected;
                   return (
-                    <g key={i} onClick={() => setSelected(isSelected ? null : n)} className="cursor-pointer">
+                    <g key={n.label} tabIndex={0} role="button" aria-pressed={isSelected} aria-label={n.label}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelected(isSelected ? null : n);
+                        }
+                      }} onClick={() => setSelected(isSelected ? null : n)} className="cursor-pointer">
                       {/* Glow */}
                       <circle cx={n.x} cy={n.y} r={n.r + 18} fill={`url(#ng${i})`} />
                       {/* Node body */}
@@ -228,7 +235,7 @@ export default function KnowledgeGraph() {
                       <text x={n.x} y={n.y + n.r + 14}
                         textAnchor="middle"
                         fill={isDimmed ? "rgba(148,163,184,0.25)" : "#94a3b8"}
-                        fontSize="10" className="transition-all"
+                        fontSize="12" className="transition-all"
                       >
                         {n.label.length > 22 ? n.label.slice(0, 20) + "…" : n.label}
                       </text>
@@ -240,10 +247,10 @@ export default function KnowledgeGraph() {
 
             {/* Detail Panel */}
             {selected ? (
-              <div className="w-72 bg-slate-800/60 border border-slate-700/50 rounded-2xl p-5 self-start sticky top-24 shrink-0">
+              <div className="w-full lg:w-72 break-words bg-slate-800/60 border border-slate-700/50 rounded-2xl p-5 self-start sticky top-24 shrink-0">
                 <div className="flex items-start justify-between mb-4">
                   <h3 className="font-bold text-white leading-snug pr-2">{selected.label}</h3>
-                  <button onClick={() => setSelected(null)} className="text-slate-500 hover:text-white shrink-0">
+                  <button aria-label={t("common.dismiss")} onClick={() => setSelected(null)} className="text-slate-500 hover:text-white shrink-0">
                     <X className="w-4 h-4" />
                   </button>
                 </div>

@@ -4,7 +4,16 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "test": "vitest run",
     "dev": "vite",
+    "local": "node scripts/local.mjs",
+    "local:preview": "node scripts/local.mjs --preview",
+    "test:e2e": "playwright test --grep-invert @model",
+    "test:e2e:all": "PATHFINDER_LIVE_MODEL=1 playwright test",
+    "test:edge": "cd .. && deno check --node-modules-dir=none --no-lock supabase/functions/ai/index.ts && deno test --node-modules-dir=none --no-lock --allow-env=ALLOWED_ORIGINS supabase/functions/ai/",
+    "check": "npm run lint && npm run typecheck && npm test && npm run test:edge && npm run build",
+    "test:backend": "node scripts/check-backend.mjs",
+    "test:model": "node scripts/check-backend.mjs --model",
     "build": "vite build",
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",
@@ -12,6 +21,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/manrope": "^5.3.2",
     "@hello-pangea/dnd": "^17.0.0",
     "@hookform/resolvers": "^4.1.2",
     "@radix-ui/react-accordion": "^1.2.3",
@@ -82,21 +92,27 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.19.0",
+    "@playwright/test": "^1.64.1",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^22.13.5",
     "@types/react": "^18.2.66",
     "@types/react-dom": "^18.2.22",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "baseline-browser-mapping": "^2.8.32",
+    "deno": "2.9.9",
     "eslint": "^9.19.0",
     "eslint-plugin-react": "^7.37.4",
     "eslint-plugin-react-hooks": "^5.0.0",
     "eslint-plugin-react-refresh": "^0.4.18",
     "eslint-plugin-unused-imports": "^4.3.0",
     "globals": "^15.14.0",
+    "jsdom": "^26.1.0",
     "postcss": "^8.5.3",
+    "supabase": "3.6.0",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.8.2",
-    "vite": "^6.1.0"
+    "vite": "^6.1.0",
+    "vitest": "^3.2.7"
   }
 }

@@ -1,0 +1,74 @@
+# Pathfinder 本机验收记录
+
+2026 年 12 月 14 日完成。验收对象为本机工作区的生产模式构建，连接本机 Supabase、Deno 服务、Mailpit 和 Ollama。测试账号使用随机的 `@example.test` 地址。验收后复查，测试账户和恢复邮件都已清理。
+
+[产品计划与设计参考](product-plan.md) · [启动与部署](../README.md) · [登录排查](authentication-troubleshooting.md)
+
+## 结果
+
+| 检查 | 结果 | 核验范围 |
+| --- | --- | --- |
+| `npm ci` | 通过 | Node.js 22.24.0、npm 10.9.11，在独立目录从锁文件安装 |
+| `npm run lint`、`npm run typecheck` | 通过 | ESLint、TypeScript，含应用入口、认证及路由 |
+| `npm test` | 81 项通过 | 9 个测试文件，包含认证、真实 SDK 与模拟 HTTP、草稿、计划、账户隔离和本地服务地址校验 |
+| `npm run test:edge` | 8 项通过 | Deno 类型检查、普通课及轻量复习、答案映射、数值核对和模型回复校验 |
+| `npm run build`、`npm run local:preview` | 通过 | Vite 打包、按需加载、浏览器访问本机预览。入口脚本、图标、插画均返回 HTTP 200 |
+| `npm run test:backend` | 通过 | 真实注册、资料触发器、退出重登、计划保存、入退班可见性、私信权限、资料与奖励目录 |
+| `npm run test:model` | 通过 | 已登录用户经本机 Deno 调用 Qwen 生成课程、批改、核对错题，重复提交返回已完成结果 |
+| `npm run test:e2e:all` | 23 项通过，0 项跳过 | Chromium 桌面及手机宽度，含 4 项使用真实模型的用例 |
+| `npm run test:e2e` | 19 项通过 | 独立 Node.js 22 安装复测。此组包含在上面的 23 项中 |
+| 工作流与文件 | 通过 | 两个工作流的 YAML 解析和 `git diff --check`，未在远程 GitHub Actions 运行 |
+
+前端、启动器、Deno 和浏览器合计 **112 项**自动化用例。后端与模型验收脚本另计。在 Node.js 22.24.0 下开启 GitHub 并关闭邮件找回，在 Node.js 26.9.0 下关闭 GitHub 并开启邮件找回，两组配置均通过 `npm run check`。登录测试分别覆盖已启用和已禁用的入口，也验证从找回密码返回时保留邮箱、清空密码。构建提示 Browserslist 数据可更新，Node.js 26 下测试环境提示本机存储接口为实验特性，均未阻止执行。
+
+## 浏览器验收明细
+
+| 入口 | 结果 | 已验证行为 |
+| --- | --- | --- |
+| [账户](../pathfinder-代码/e2e/auth.spec.js) | 8 项 | 中英文、显示密码、拒绝授权后的地址清理、注册与重复注册、身份设置返回、错误密码、改密、刷新、退出与跨标签同步、教师和管理员页面权限 |
+| [找回密码](../pathfinder-代码/e2e/recovery.spec.js) | 3 项 | 本机 Mailpit 收信、PKCE 兑换、密码二次确认、刷新恢复、新旧密码验证、过期与限流、另一标签完成后同步 |
+| [班级](../pathfinder-代码/e2e/classroom.spec.js) | 1 项 | 真实教师建班、学生后续入班、错误换班保留原归属、取消及确认退班、教师查看成员与反馈 |
+| [学习](../pathfinder-代码/e2e/learning.spec.js) | 2 项 | 真实模型生成、审核、课程与批改。草稿刷新还原、错题复习、回到原课。360 像素手机宽度下模拟断网，重试成功后才归档旧计划 |
+| [交流](../pathfinder-代码/e2e/community.spec.js) | 3 项 | 导师初始化失败手动重试、真实问答与刷新、发送失败保留输入、发帖审核、点赞、回复与公开资料 |
+| [私信](../pathfinder-代码/e2e/messages.spec.js) | 2 项 | 两个真实会话相互收发、刷新可见、延迟失败后不覆盖另一收件人的草稿、失效链接返回 |
+| [进度与奖励](../pathfinder-代码/e2e/progress.spec.js) | 4 项 | 超过 100 条的历史记录、知识图谱、个人资料、兑换头像框、切换账户隔离、复习失败后重试及批量错题顺序 |
+
+## 页面证据
+
+![登录页面](screenshots/login.webp)
+
+[中文手机注册](screenshots/mobile-registration.webp) · [学习首页](screenshots/active-dashboard.webp) · [手机新计划](screenshots/mobile-active-plan.webp) · [教师工作台](screenshots/teacher-class.webp) · [手机讨论与 AI 回复](screenshots/mobile-discussion.webp)
+
+![批改反馈](screenshots/feedback.webp)
+
+批改测试故意将 15 道加法题全部回答为 0，用于检验错题是否真实产生。曾复现模型给出不同数值的参考答案、却将所有题目标为正确的问题。现在对可以直接比较的十进制数值独立核对，并用同一判定生成分数、报告和错题。模型对题意、参考答案及开放题的理解仍可能出错。
+
+## 复现
+
+首次运行需要 Docker、Node.js、npm 以及已启动的 Ollama。参考[本地运行说明](../README.md#本地运行)配置模型。
+
+```bash
+cd pathfinder-代码
+npm ci
+npx playwright install chromium
+npm run check
+npm run local:preview
+```
+
+使用另一个终端，在同一前端目录运行后端与浏览器验收。
+
+```bash
+npm run test:backend
+npm run test:model
+npm run test:e2e:all
+```
+
+本机默认使用 Supabase CLI 3.6.0、Deno 2.9.9 与 `qwen3:4b`。若只验证不依赖模型的部分，运行 `npm run test:backend` 和 `npm run test:e2e`。本次本机 Mailpit 已启用。若采用未启用 Mailpit 的已有环境，涉及真实收信的两项测试会明确跳过。
+
+## 验收边界及发布前核对
+
+1. 真实登录、数据库、服务端代码和本机模型均已运行。测试使用本地数据夹具构造部分历史、成绩和管理员身份，使用浏览器网络拦截模拟断网、限流和失败。手机测试使用 Chromium 的 360 和 375 像素视口，未在 iOS Safari 或实体手机上执行。
+2. GitHub PKCE 通过真实 SDK 配合模拟授权响应验证，另测了取消和失效回跳。仍需在实际 GitHub OAuth App 与 Supabase Provider 中验证授权、返回地址和域名白名单。
+3. 邮件找回在本机使用 [Mailpit](https://mailpit.axllent.org/docs/api-v1/)。生产入口默认关闭。配置 [SMTP](https://supabase.com/docs/guides/auth/auth-smtp) 与回跳地址后设 `VITE_PASSWORD_RECOVERY=true` 并重新构建。注册确认按原项目默认关闭，邮箱归属未经验证。
+4. 在目标 Supabase 项目单独启用[当前密码校验](https://supabase.com/docs/guides/auth/password-security)。仅更新前端不会改变托管项目的 Auth 配置。还需部署匹配的 `supabase/functions/ai`，确认模型、密钥及访问来源配置。
+5. 本次未向生产数据库写入数据，未发送外部邮件，未发布 Cloudflare Pages 或托管 Edge Function。线上 OpenAI 兼容提供方的具体响应和额度仍需独立验证。

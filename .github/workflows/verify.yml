@@ -1,0 +1,46 @@
+name: Verify Pathfinder
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: pathfinder-代码
+    env:
+      PATHFINDER_NO_HMR: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pathfinder-代码/package-lock.json
+      - name: Install project dependencies
+        run: npm ci
+      - name: Lint, type check, test and build
+        run: npm run check
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Test against local Supabase and the local application
+        run: |
+          set -euo pipefail
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          node scripts/local.mjs --preview &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in {1..180}; do
+            kill -0 "$server" || exit 1
+            if curl -fs http://127.0.0.1:5173/ >/dev/null; then break; fi
+            sleep 3
+          done
+          curl -fsS http://127.0.0.1:5173/ >/dev/null
+          npm run test:backend
+          npm run test:e2e

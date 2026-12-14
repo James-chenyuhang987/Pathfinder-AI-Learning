@@ -60,7 +60,7 @@ const ENTITY_DEFINITIONS = {
   Classroom: {
     table: "classrooms",
     columns: ["teacher_email", "teacher_name", "class_code", "class_name"],
-    virtualColumns: ["student_emails"],
+    virtualColumns: ["student_emails", "members"],
   },
   ForumPost: {
     table: "forum_posts",
@@ -161,7 +161,7 @@ async function currentProfile() {
   assertConfigured();
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError) throw authError;
-  if (!authData.user) throw new Error("Authentication required.");
+  if (!authData.user) throw Object.assign(new Error("Authentication required."), { name: "AuthSessionMissingError" });
 
   const profile = unwrap(await supabase
     .from("profiles")
@@ -172,6 +172,7 @@ async function currentProfile() {
   return {
     ...normalizeRow(profile),
     email: profile.email || authData.user.email,
+    hasEmailIdentity: authData.user.app_metadata?.providers?.includes("email") || authData.user.app_metadata?.provider === "email",
   };
 }
 
@@ -182,15 +183,16 @@ async function hydrateRows(entityName, rows) {
   if (entityName === "Classroom") {
     const memberships = unwrap(await supabase
       .from("classroom_memberships")
-      .select("classroom_id, student_email")
+      .select("classroom_id, student_id, student_email")
       .in("classroom_id", normalized.map((row) => row.id)));
-    const emailsByClassroom = memberships.reduce((groups, membership) => {
-      (groups[membership.classroom_id] ||= []).push(membership.student_email);
+    const membersByClassroom = memberships.reduce((groups, membership) => {
+      (groups[membership.classroom_id] ||= []).push(membership);
       return groups;
     }, {});
     return normalized.map((row) => ({
       ...row,
-      student_emails: emailsByClassroom[row.id] || [],
+      members: membersByClassroom[row.id] || [],
+      student_emails: (membersByClassroom[row.id] || []).map((m) => m.student_email),
     }));
   }
 
@@ -230,7 +232,20 @@ function applySort(query, sort) {
   const descending = sort.startsWith("-");
   const requestedColumn = descending ? sort.slice(1) : sort;
   const column = requestedColumn === "created_date" ? "created_at" : requestedColumn;
-  return query.order(column, { ascending: !descending });
+  const ordered = query.order(column, { ascending: !descending });
+  // A grading transaction writes all mistakes with the same timestamp.
+  // Editing one must not shuffle the order on the next read.
+  return column === "id" ? ordered : ordered.order("id", { ascending: true });
+}
+
+// A plan can take several requests to prepare. Pin each new request to the
+// initiating account so a tab signing in as someone else cannot inherit it.
+async function accountAuthorization(expectedUserId) {
+  const { session } = unwrap(await supabase.auth.getSession());
+  if (!session?.access_token || session.user.id !== expectedUserId) {
+    throw Object.assign(new Error("Sign in to the original account to finish this plan."), { code: "account_changed" });
+  }
+  return "Bearer " + session.access_token;
 }
 
 function createEntityAdapter(entityName) {
@@ -250,13 +265,15 @@ function createEntityAdapter(entityName) {
   return {
     filter: read,
     list: (sort, limit) => read({}, sort, limit),
-    async create(payload) {
+    async create(payload, expectedUserId = undefined) {
       assertConfigured();
-      const row = unwrap(await supabase
+      const request = supabase
         .from(definition.table)
         .insert(sanitizePayload(entityName, payload, definition.createColumns))
         .select(definition.readColumns?.join(",") || "*")
-        .single());
+        .single();
+      if (expectedUserId) request.setHeader("Authorization", await accountAuthorization(expectedUserId));
+      const row = unwrap(await request);
       return (await hydrateRows(entityName, [row]))[0];
     },
     async update(id, payload) {
@@ -293,9 +310,10 @@ function createEntityAdapter(entityName) {
   };
 }
 
-async function invokeFunction(body) {
+async function invokeFunction(body, expectedUserId = undefined) {
   assertConfigured();
-  const { data, error } = await supabase.functions.invoke("ai", { body });
+  const headers = expectedUserId ? { Authorization: await accountAuthorization(expectedUserId) } : {};
+  const { data, error } = await supabase.functions.invoke("ai", { body, headers });
   if (error) {
     let message = error.message;
     try {
@@ -319,14 +337,79 @@ async function loadConversation(conversationId) {
     .from("conversation_messages")
     .select("*")
     .eq("conversation_id", conversationId)
-    .order("created_at", { ascending: true }));
+    .order("created_at", { ascending: true })
+    .order("role", { ascending: false }));
   return {
     ...normalizeRow(conversation),
     messages: messages.map(normalizeRow),
   };
 }
 
+// Fetch only the fields needed for the class overview. Use a stable order and
+// bounded pages so the API's per-request limit never truncates class totals.
+async function classroomRows(table, columns, studentIds) {
+  const rows = [];
+  for (let index = 0; index < studentIds.length; index += 100) {
+    const batch = studentIds.slice(index, index + 100);
+    for (let offset = 0; ; offset += 500) {
+      const page = unwrap(await supabase.from(table).select(columns)
+        .in("owner_id", batch).order("created_at", { ascending: false })
+        .order("id").range(offset, offset + 499));
+      rows.push(...page);
+      if (page.length < 500) break;
+    }
+  }
+  return rows;
+}
+
+// Fetch metadata and counts only. The overview never needs private message
+// bodies, student answers or full lesson content.
+async function overviewRows(table, columns, filters = {}) {
+  const rows = [];
+  for (let offset = 0; ; offset += 500) {
+    const query = applyFilters(supabase.from(table).select(columns), filters);
+    const page = unwrap(await query.order("created_at", { ascending: false })
+      .order("id").range(offset, offset + 499));
+    rows.push(...page);
+    if (page.length < 500) return rows;
+  }
+}
+
 export const operations = {
+  async getAdminOverview() {
+    const [profiles, plans, completed, conversations] = await Promise.all([
+      overviewRows("profiles", "id,email"),
+      overviewRows("learning_plans", "id,owner_id,program_name,current_day,total_duration,status"),
+      overviewRows("check_in_records", "id,owner_id", { status: "completed" }),
+      overviewRows("conversations", "id,owner_id,created_at,metadata,conversation_messages(count)", { agent_name: "learning_guide" }),
+    ]);
+    const byOwner = new Map(profiles.map((profile) => [profile.id, { ...profile, plans: [], totalDays: 0, sessions: 0 }]));
+    for (const plan of plans) byOwner.get(plan.owner_id)?.plans.push(plan);
+    for (const record of completed) {
+      const owner = byOwner.get(record.owner_id);
+      if (owner) owner.totalDays++;
+    }
+    const sessions = conversations.map((thread) => {
+      const owner = byOwner.get(thread.owner_id);
+      if (owner) owner.sessions++;
+      return { ...thread, email: owner?.email, messages: thread.conversation_messages?.[0]?.count ?? 0 };
+    });
+    return {
+      users: [...byOwner.values()].sort((a, b) => b.plans.length - a.plans.length),
+      plans: plans.length, completed: completed.length, sessions,
+    };
+  },
+  async getClassroomProgress(studentIds) {
+    const [plans, records] = await Promise.all([
+      classroomRows("learning_plans", "id,owner_id,status,program_name,minimum_goal,total_duration,current_day", studentIds),
+      classroomRows("check_in_records", "id,owner_id,plan_id,status,day_number,date,basic_accuracy,advanced_accuracy,overall_accuracy", studentIds),
+    ]);
+    return { plans, records };
+  },
+  async classroomInfo(code) {
+    return unwrap(await supabase.from("classrooms").select("id,class_name,class_code,teacher_name")
+      .eq("class_code", code).maybeSingle());
+  },
   async getPublicProfile(userId) {
     const rows = unwrap(await supabase.rpc("get_public_profile", {
       target_user_id: userId,
@@ -385,16 +468,17 @@ export const operations = {
     const row = unwrap(await supabase.rpc("activate_learning_plan", { p_plan_id: planId }));
     return normalizeRow(row);
   },
-  async createClassroom(className, requestedCode) {
+  async createClassroom(className, requestedCode = null) {
     const row = unwrap(await supabase.rpc("create_classroom", {
       p_class_name: className,
       p_requested_code: requestedCode,
     }));
     return (await hydrateRows("Classroom", [row]))[0];
   },
-  async joinClassroom(code = null) {
+  async joinClassroom(code) {
+    if (code !== null && !code?.trim()) throw new Error("Class code is required");
     return unwrap(await supabase.rpc("join_classroom", {
-      p_code: code || null,
+      p_code: code === null ? null : code.trim().toUpperCase(),
     }));
   },
   async upvoteForumPost(postId) {
@@ -472,6 +556,24 @@ export const base44 = {
   operations,
   auth: {
     me: currentProfile,
+    async requestPasswordReset(email) {
+      assertConfigured();
+      const redirect = new URL(window.location.pathname, window.location.origin);
+      redirect.searchParams.set("recover", "1");
+      return unwrap(await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+        redirectTo: redirect.href,
+      }));
+    },
+    async finishPasswordReset(userId, password) {
+      assertConfigured();
+      const { user } = unwrap(await supabase.auth.getUser());
+      if (!userId || user?.id !== userId) throw new Error("Recovery session changed.");
+      return unwrap(await supabase.auth.updateUser({ password }));
+    },
+    async changePassword(current, password) {
+      assertConfigured();
+      return unwrap(await supabase.auth.updateUser({ current_password: current, password }));
+    },
     async updateMe(payload) {
       const allowed = new Set(["full_name"]);
       const invalidKey = Object.keys(payload).find((key) => !allowed.has(key));
@@ -483,6 +585,7 @@ export const base44 = {
       return currentProfile();
     },
     async signInWithPassword(email, password) {
+      assertConfigured();
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim().toLowerCase(),
         password,
@@ -498,6 +601,7 @@ export const base44 = {
       return data;
     },
     async signUpWithPassword(email, password) {
+      assertConfigured();
       const normalizedEmail = email.trim().toLowerCase();
       const { data, error } = await supabase.auth.signUp({
         email: normalizedEmail,
@@ -519,7 +623,8 @@ export const base44 = {
       return data;
     },
     async signInWithGitHub() {
-      const redirectTo = `${window.location.origin}${window.location.pathname}#/Dashboard`;
+      assertConfigured();
+      const redirectTo = `${window.location.origin}${window.location.pathname}`;
       unwrap(await supabase.auth.signInWithOAuth({
         provider: "github",
         options: {
@@ -529,19 +634,20 @@ export const base44 = {
       }));
     },
     async logout() {
-      const { error } = await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut({ scope: "local" });
       if (error) throw error;
     },
   },
   integrations: {
     Core: {
-      async InvokeLLM(payload) {
-        const response = await invokeFunction({ action: "invoke", ...payload });
+      async InvokeLLM(payload, expectedUserId = undefined) {
+        const response = await invokeFunction({ action: "invoke", ...payload }, expectedUserId);
         return response.result;
       },
     },
   },
   agents: {
+    getConversation: loadConversation,
     async createConversation(payload) {
       const row = unwrap(await supabase
         .from("conversations")
@@ -591,7 +697,7 @@ export const base44 = {
         conversation_id: conversationId,
         message,
       });
-      return response.message;
+      return [normalizeRow(response.message), normalizeRow(response.assistant_message)];
     },
     async listConversations(options = {}) {
       const { q = {}, sort, limit } =
@@ -606,7 +712,8 @@ export const base44 = {
         .from("conversation_messages")
         .select("*")
         .in("conversation_id", conversations.map((conversation) => conversation.id))
-        .order("created_at", { ascending: true }));
+        .order("created_at", { ascending: true })
+        .order("role", { ascending: false }));
       const groupedMessages = messages.reduce((groups, message) => {
         (groups[message.conversation_id] ||= []).push(normalizeRow(message));
         return groups;

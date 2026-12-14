@@ -21,7 +21,7 @@ function Comment({ comment, user, onUpvote }) {
         {comment.is_ai ? <Bot className="w-4 h-4 text-white" /> : (comment.author_name || "?")[0].toUpperCase()}
       </div>
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 mb-1">
+        <div className="flex flex-wrap items-center gap-2 mb-1">
           {comment.is_ai ? (
             <span className="text-sm font-semibold text-white">{t("forum.aiName")}</span>
           ) : (
@@ -36,7 +36,7 @@ function Comment({ comment, user, onUpvote }) {
           {comment.is_ai && (
             <span className="text-xs bg-violet-500/20 text-violet-300 px-2 py-0.5 rounded-full">{t("forum.aiGuide")}</span>
           )}
-          <span className="text-xs text-slate-600 ml-auto">
+          <span className="text-xs text-slate-400 ml-auto">
             {formatRelativeTime(comment.created_date)}
           </span>
         </div>
@@ -63,9 +63,10 @@ export default function PostDetail({ postId, user, onBack }) {
   const [aiResponding, setAiResponding] = useState(false);
   const [actionError, setActionError] = useState("");
   const bottomRef = useRef(null);
+  const scrollToReply = useRef(false);
   const qc = useQueryClient();
 
-  const { data: post } = useQuery({
+  const { data: post, isLoading: postLoading, isError: postError, refetch: reloadPost } = useQuery({
     queryKey: ["forum_post", postId],
     queryFn: async () => {
       const res = await base44.entities.ForumPost.filter({ id: postId });
@@ -73,7 +74,7 @@ export default function PostDetail({ postId, user, onBack }) {
     },
   });
 
-  const { data: comments = [] } = useQuery({
+  const { data: comments = [], isError: commentsError, refetch: reloadComments } = useQuery({
     queryKey: ["forum_comments", postId],
     queryFn: () => base44.entities.ForumComment.filter({ post_id: postId }, "created_date", 100),
   });
@@ -126,6 +127,7 @@ export default function PostDetail({ postId, user, onBack }) {
         upvotes: 0,
         upvoted_by: [],
       });
+      scrollToReply.current = true;
       await qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
     } catch (submissionError) {
       console.error("Failed to submit forum comment:", submissionError);
@@ -136,26 +138,38 @@ export default function PostDetail({ postId, user, onBack }) {
       setSubmitting(false);
     }
 
-    // AI joins the discussion ~60% of the time
-    if (Math.random() > 0.4 && post) {
-      setAiResponding(true);
-      try {
-        await base44.operations.createForumReply(postId);
-        await qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
-      } catch (aiReplyError) {
-        console.error("Failed to add AI forum reply:", aiReplyError);
-        setActionError(t("forum.aiReplyFailed"));
-      } finally {
-        setAiResponding(false);
-      }
+  };
+
+  const requestGuide = async () => {
+    if (aiResponding || !post) return;
+    setAiResponding(true);
+    setActionError("");
+    try {
+      await base44.operations.createForumReply(postId);
+      scrollToReply.current = true;
+      await qc.invalidateQueries({ queryKey: ["forum_comments", postId] });
+    } catch {
+      setActionError(t("forum.aiReplyFailed"));
+    } finally {
+      setAiResponding(false);
     }
   };
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [comments.length, aiResponding]);
+    if (!scrollToReply.current || aiResponding || submitting) return;
+    scrollToReply.current = false;
+    bottomRef.current?.scrollIntoView({ block: "nearest" });
+  }, [comments.length, aiResponding, submitting]);
 
-  if (!post) return (
+  if (postError || (!postLoading && !post)) return (
+    <div className="min-h-[60vh] space-y-4 p-8 text-center">
+      <p role="alert">{t("forum.unavailable")}</p>
+      <button className="rounded-lg border px-4 py-2" onClick={onBack}>{t("forum.back")}</button>
+      <button className="ml-3 rounded-lg border px-4 py-2" onClick={() => reloadPost()}>{t("auth.retry")}</button>
+    </div>
+  );
+
+  if (postLoading) return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex items-center justify-center">
       <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
     </div>
@@ -172,13 +186,13 @@ export default function PostDetail({ postId, user, onBack }) {
         </button>
 
         {/* Post */}
-        <div className="bg-slate-800/60 border border-slate-700/50 rounded-2xl p-6 mb-6">
-          <div className="flex items-start justify-between gap-4 mb-4">
+        <div className="bg-slate-800/60 border border-slate-700/50 rounded-2xl p-4 sm:p-6 mb-6 [overflow-wrap:anywhere]">
+          <div className="flex flex-col-reverse items-start justify-between gap-3 sm:flex-row sm:gap-4 mb-4">
             <h1 className="text-xl font-bold text-white leading-snug flex-1">{post.title}</h1>
             {(post.xp_awarded || 0) > 0 && (
               <div className="flex items-center gap-1 bg-amber-500/10 border border-amber-500/20 rounded-full px-3 py-1 shrink-0">
                 <Zap className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-sm text-amber-400 font-bold">+{post.xp_awarded} XP</span>
+                <span className="text-sm text-amber-400 font-bold">+{post.xp_awarded} EXP</span>
               </div>
             )}
           </div>
@@ -204,7 +218,7 @@ export default function PostDetail({ postId, user, onBack }) {
               {post.author_name || t("forum.anonymous")}
             </button>
             <button
-              onClick={handleUpvotePost}
+              aria-label={t("forum.vote")} onClick={handleUpvotePost}
               className={`flex items-center gap-2 px-3 py-1.5 rounded-lg transition-all text-sm ${
                 hasUpvoted
                   ? "bg-violet-500/20 text-violet-400 border border-violet-500/30"
@@ -221,7 +235,13 @@ export default function PostDetail({ postId, user, onBack }) {
           <h3 className="text-sm font-semibold text-slate-400 mb-4 flex items-center gap-2">
             <MessageCircle className="w-4 h-4" />{t("forum.discussion", { count: comments.length })}
           </h3>
-          <div className="space-y-1">
+          <div className="space-y-1 [overflow-wrap:anywhere]">
+            {commentsError && (
+              <div role="alert" className="my-4 flex items-center justify-between gap-3 text-sm text-rose-200">
+                {t("forum.commentsUnavailable")}
+                <button onClick={() => reloadComments()} className="underline">{t("auth.retry")}</button>
+              </div>
+            )}
             {comments.map(c => (
               <Comment key={c.id} comment={c} user={user} onUpvote={handleUpvoteComment} />
             ))}
@@ -237,26 +257,30 @@ export default function PostDetail({ postId, user, onBack }) {
               </div>
             </div>
           )}
-          <div ref={bottomRef} />
+          <div ref={bottomRef} className="scroll-mb-4" />
         </div>
 
         {/* Input */}
-        <div className="bg-slate-800/60 border border-slate-700/50 rounded-2xl p-4 sticky bottom-4">
+        <div className="bg-slate-800 border border-slate-700 rounded-2xl p-4">
           {actionError && (
-            <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-sm text-red-300">
+            <div role="alert" className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2 text-sm text-red-300">
               {actionError}
             </div>
           )}
           <Textarea
             value={newComment}
             onChange={e => setNewComment(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter" && e.ctrlKey) handleSubmit(); }}
+            onKeyDown={e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) { e.preventDefault(); void handleSubmit(); } }}
             disabled={submitting}
-            placeholder={t("forum.replyPlaceholder")}
+            aria-label={t("forum.replyPlaceholder")} placeholder={t("forum.replyPlaceholder")}
             rows={3}
-            className="bg-slate-700/50 border-slate-600 text-white placeholder-slate-500 focus:border-violet-500 resize-none mb-3"
+            className="bg-slate-700/50 border-slate-600 text-white placeholder:text-slate-300 focus:border-violet-500 resize-none mb-3"
           />
-          <div className="flex justify-end">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" disabled={aiResponding || submitting} onClick={requestGuide}
+              className="bg-slate-800 text-white hover:bg-slate-700 hover:text-white">
+              <Bot className="mr-2 h-4 w-4" />{t("forum.inviteGuide")}
+            </Button>
             <Button onClick={handleSubmit} disabled={!newComment.trim() || submitting}
               className="bg-violet-600 hover:bg-violet-700">
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

@@ -13,7 +13,7 @@ const errorEntrySchema = z.object({
 const planAuditSchema = z.object({
   audit_passed: z.boolean(),
   issues: z.array(z.string()),
-  corrected_plan: z.string().min(1),
+  corrected_plan: z.string().trim().max(30000),
   day_1_themes: z.array(z.string()),
   risk_flags: z.array(z.string()),
 });
@@ -42,20 +42,33 @@ const moderationSchema = z.object({
   improved_title: z.string(),
 });
 
+export const PLAN_DRAFT_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["roadmap"],
+  properties: { roadmap: { type: "string" } },
+};
+
+export function parsePlanDraftResponse(response) {
+  return z.object({ roadmap: z.string().trim().min(1).max(30000) }).parse(parseObject(response)).roadmap;
+}
+
 export const PLAN_AUDIT_JSON_SCHEMA = {
   type: "object",
-  required: ["audit_passed", "issues", "corrected_plan", "day_1_themes", "risk_flags"],
+  additionalProperties: false,
+  required: ["corrected_plan", "day_1_themes", "issues", "risk_flags", "audit_passed"],
   properties: {
-    audit_passed: { type: "boolean" },
-    issues: { type: "array", items: { type: "string" } },
     corrected_plan: { type: "string" },
     day_1_themes: { type: "array", items: { type: "string" } },
+    issues: { type: "array", items: { type: "string" } },
     risk_flags: { type: "array", items: { type: "string" } },
+    audit_passed: { type: "boolean", description: "True if the corrected schedule fits the minimum goal." },
   },
 };
 
 export const CONTENT_VERIFICATION_JSON_SCHEMA = {
   type: "object",
+  additionalProperties: false,
   required: ["verdict", "issues", "verified_content"],
   properties: {
     verdict: { type: "string", enum: ["PASS", "CORRECTED"] },
@@ -69,6 +82,7 @@ export const CONTENT_VERIFICATION_JSON_SCHEMA = {
 
 export const GRADING_JSON_SCHEMA = {
   type: "object",
+  additionalProperties: false,
   required: [
     "grading_report",
     "basic_correct",
@@ -127,7 +141,9 @@ function parseObject(response) {
 }
 
 export function parsePlanAuditResponse(response) {
-  return planAuditSchema.parse(parseObject(response));
+  const result = planAuditSchema.parse(parseObject(response));
+  if (result.audit_passed && !result.corrected_plan) throw new Error("Missing learning plan.");
+  return result;
 }
 
 export function parseContentVerificationResponse(response) {
