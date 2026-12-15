@@ -1,28 +1,24 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
 import ForumFeed from "../components/forum/ForumFeed";
 import SubmitPost from "../components/forum/SubmitPost";
 import PostDetail from "../components/forum/PostDetail";
 import { MessageSquare, Users, Plus, Flame, Trophy, Zap } from "lucide-react";
+import { useAuth } from "@/lib/AuthContext";
 import { useLanguage } from "@/lib/LanguageContext";
 
 export default function SocraticForum() {
   const { t } = useLanguage();
   const [tab, setTab] = useState("feed");
   const [selectedPostId, setSelectedPostId] = useState(null);
-  const [user, setUser] = useState(null);
-
-  useEffect(() => {
-    base44.auth.me().then(setUser).catch(() => {});
-  }, []);
-
-  const { data: approvedPosts = [], isLoading } = useQuery({
+  const { user } = useAuth();
+  const { data: approvedPosts = [], isLoading, isError: feedError, refetch: reloadFeed } = useQuery({
     queryKey: ["forum_posts_approved"],
     queryFn: () => base44.entities.ForumPost.filter({ status: "approved" }, "-created_date", 50),
   });
 
-  const { data: myPosts = [] } = useQuery({
+  const { data: myPosts = [], isLoading: myLoading, isError: myError, refetch: reloadMine } = useQuery({
     queryKey: ["forum_posts_mine", user?.id],
     queryFn: () => base44.entities.ForumPost.filter({ owner_id: user.id }, "-created_date", 20),
     enabled: !!user?.id,
@@ -44,9 +40,9 @@ export default function SocraticForum() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white">
       {/* Header */}
-      <div className="border-b border-slate-700/50 bg-slate-900/80 backdrop-blur-sm sticky top-0 z-10">
+      <div className="border-b border-slate-700/50 bg-slate-900/80 backdrop-blur-sm md:sticky md:top-0 z-10">
         <div className="max-w-5xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 bg-gradient-to-br from-violet-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg shadow-violet-500/30">
                 <MessageSquare className="w-5 h-5 text-white" />
@@ -63,7 +59,7 @@ export default function SocraticForum() {
               </div>
             </div>
           </div>
-          <div className="flex gap-1 overflow-x-auto">
+          <div className="flex flex-wrap gap-1 overflow-x-auto">
             {tabs.map(t => (
               <button
                 key={t.id}
@@ -88,17 +84,17 @@ export default function SocraticForum() {
       </div>
 
       <div className="max-w-5xl mx-auto px-4 py-6">
-        <div className="flex gap-6">
+        <div className="flex flex-wrap gap-6">
           {/* Main content */}
           <div className="flex-1 min-w-0">
             {tab === "feed" && (
-              <ForumFeed posts={approvedPosts} isLoading={isLoading} user={user} onSelectPost={setSelectedPostId} />
+              feedError ? <button role="alert" onClick={() => reloadFeed()}>{t("auth.retry")}</button> : <ForumFeed posts={approvedPosts} isLoading={isLoading} user={user} onSelectPost={setSelectedPostId} />
             )}
             {tab === "submit" && (
-              <SubmitPost onSuccess={() => setTab("mine")} />
+              <SubmitPost onSuccess={() => setTab("feed")} />
             )}
             {tab === "mine" && (
-              <ForumFeed posts={myPosts} isLoading={false} user={user} onSelectPost={setSelectedPostId} showStatus={true} />
+              myError ? <button role="alert" onClick={() => reloadMine()}>{t("auth.retry")}</button> : <ForumFeed posts={myPosts} isLoading={myLoading} user={user} onSelectPost={setSelectedPostId} showStatus={true} />
             )}
           </div>
 

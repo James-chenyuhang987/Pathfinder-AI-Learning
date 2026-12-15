@@ -3,8 +3,7 @@ import { navigateToPage } from "@/utils";
 import SetupForm from "../components/learning/SetupForm";
 import ContentDisplay from "../components/learning/ContentDisplay";
 import GeneratingProgress from "../components/learning/GeneratingProgress";
-import { ACTIVE_PLANS_QUERY_KEY } from "@/lib/learning-plans";
-import { useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, BookOpen, LayoutDashboard, Pencil, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/AuthContext";
@@ -27,7 +26,7 @@ export default function Setup() {
   const generationLabel = generation.currentStage
     ? t(`generation.stage.${generation.currentStage}`)
     : generation.statusLabel;
-  const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
   const [draftWarning, setDraftWarning] = useState("");
   const [draftRevision, setDraftRevision] = useState(0);
   const draft = useMemo(
@@ -44,10 +43,12 @@ export default function Setup() {
         : "form";
 
   useEffect(() => {
-    if (generation.status === "completed" && generation.activatedPlan) {
-      queryClient.setQueryData(ACTIVE_PLANS_QUERY_KEY, [generation.activatedPlan]);
+    if (params.get("new") !== "1") return;
+    setParams({}, { replace: true });
+    if (generation.status === "completed") {
+      void resetLearningPlanGeneration(userId).catch((error) => setDraftWarning(error.message));
     }
-  }, [generation.activatedPlan, generation.status, queryClient]);
+  }, [generation.status, params, setParams, userId]);
 
   useEffect(
     () => subscribeToSetupDraft(userId, () => setDraftRevision((revision) => revision + 1)),
@@ -97,6 +98,9 @@ export default function Setup() {
             <BookOpen className="w-3 h-3" />
             {t("setup.agent")}
           </div>
+          <Button className="mb-3" variant="outline" onClick={() => navigateToPage("Dashboard")}>
+            <LayoutDashboard className="mr-2 h-4 w-4" />{t("nav.dashboard")}
+          </Button>
           <h1 className="text-3xl font-bold text-slate-800">{t("setup.title")}</h1>
           <p className="text-slate-500 mt-2 max-w-md mx-auto">
             {t("setup.subtitle")}
@@ -144,7 +148,7 @@ export default function Setup() {
             <div className="bg-white rounded-xl shadow-sm p-6 md:p-10 mb-6">
               <ContentDisplay content={generation.verifiedContent} />
             </div>
-            <div className="flex justify-center gap-4">
+            <div className="flex flex-wrap justify-center gap-4">
               <Button
                 onClick={() => navigateToPage("Dashboard")}
                 className="bg-slate-800 hover:bg-slate-700 text-white h-12 px-8"
@@ -164,8 +168,11 @@ export default function Setup() {
               <AlertTriangle className="w-6 h-6 text-red-500" />
             </div>
             <h2 className="text-xl font-bold text-slate-800">{t("setup.stopped")}</h2>
-            <p className="text-sm text-slate-500 mt-2 mb-6">{generation.error}</p>
-            <div className="flex justify-center gap-3">
+            <div role="alert" className="mb-6 mt-2 space-y-2 break-words text-sm text-slate-600">
+              <p>{t(generation.errorKey || "setup.retryHint")}</p>
+              {generation.issue && <p>{generation.issue}</p>}
+            </div>
+            <div className="flex flex-wrap justify-center gap-3">
               <Button
                 onClick={handleRetry}
                 disabled={!generation.formData || loading}

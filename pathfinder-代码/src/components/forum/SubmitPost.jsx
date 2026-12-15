@@ -119,8 +119,9 @@ export default function SubmitPost({ onSuccess }) {
           </div>
         )}
         <div>
-          <label className="text-sm font-semibold text-slate-300 mb-2 block">{t("forum.questionLabel")}</label>
+          <label htmlFor="post-title" className="text-sm font-semibold text-slate-300 mb-2 block">{t("forum.questionLabel")}</label>
           <Input
+            id="post-title"
             value={title}
             onChange={e => setTitle(e.target.value)}
             placeholder={t("forum.questionPlaceholder")}
@@ -128,8 +129,9 @@ export default function SubmitPost({ onSuccess }) {
           />
         </div>
         <div>
-          <label className="text-sm font-semibold text-slate-300 mb-2 block">{t("forum.expandLabel")}</label>
+          <label htmlFor="post-content" className="text-sm font-semibold text-slate-300 mb-2 block">{t("forum.expandLabel")}</label>
           <Textarea
+            id="post-content"
             value={content}
             onChange={e => setContent(e.target.value)}
             placeholder={t("forum.expandPlaceholder")}

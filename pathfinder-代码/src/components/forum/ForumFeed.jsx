@@ -55,7 +55,7 @@ function PostCard({ post, user, onSelect, showStatus }) {
         </div>
       )}
 
-      <div className="flex items-center justify-between pt-3 border-t border-slate-700/30">
+      <div className="flex flex-wrap items-center justify-between pt-3 border-t border-slate-700/30">
         <div className="flex items-center gap-3 text-xs text-slate-500">
           <span className="flex items-center gap-1">
             <ThumbsUp className="w-3.5 h-3.5" />{post.upvotes || 0}
@@ -76,7 +76,7 @@ function PostCard({ post, user, onSelect, showStatus }) {
           {(post.xp_awarded || 0) > 0 && (
             <div className="flex items-center gap-1 bg-amber-500/10 rounded-full px-2 py-0.5">
               <Zap className="w-3 h-3 text-amber-400" />
-              <span className="text-xs text-amber-400 font-bold">+{post.xp_awarded} XP</span>
+              <span className="text-xs text-amber-400 font-bold">+{post.xp_awarded} EXP</span>
             </div>
           )}
           <span className="text-xs text-slate-600">

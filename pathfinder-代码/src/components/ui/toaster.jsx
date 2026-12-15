@@ -1,3 +1,4 @@
+import { useLanguage } from "@/lib/LanguageContext";
 import { useToast } from "@/components/ui/use-toast";
 import {
   Toast,
@@ -9,6 +10,7 @@ import {
 } from "@/components/ui/toast";
 
 export function Toaster() {
+  const { t } = useLanguage();
   const { toasts, dismiss } = useToast();
 
   return (
@@ -24,7 +26,7 @@ export function Toaster() {
             </div>
             {action}
             <ToastClose
-              aria-label="Dismiss notification"
+              aria-label={t("common.dismiss")}
               onClick={() => dismiss(id)}
             />
           </Toast>
@@ -33,4 +35,4 @@ export function Toaster() {
       <ToastViewport />
     </ToastProvider>
   );
-} 
+}

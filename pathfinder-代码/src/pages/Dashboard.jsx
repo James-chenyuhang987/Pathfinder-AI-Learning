@@ -1,393 +1,231 @@
-import React, { useEffect } from "react";
-import { base44 } from "@/api/base44Client";
-import { useQuery } from "@tanstack/react-query";
-import { navigateToPage } from "@/utils";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Loader2, BookOpen, Calendar, Target, ArrowRight, Plus, BarChart3, BookMarked, Clock, Sparkles, Network, MessageSquare, AlertTriangle } from "lucide-react";
-import ProgressStats from "../components/learning/ProgressStats";
-import SocraticChatPanel from "../components/learning/SocraticChatPanel";
-import DailyReminder from "../components/DailyReminder";
-import {
-  ACTIVE_PLANS_QUERY_KEY,
-  fetchActivePlans,
-  selectActivePlan,
-} from "@/lib/learning-plans";
-import { useAuth } from "@/lib/AuthContext";
+import React from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight, BookMarked, BookOpen, Check, ChevronRight, CircleHelp, ClipboardCheck, Clock, Compass, GraduationCap, Map, MessagesSquare, Network, RotateCcw, Sparkles, Target } from "lucide-react";
+import { useActivePlan } from "@/hooks/use-active-plan";
+import { usePlanMistakes, usePlanProgress } from "@/hooks/use-plan-history";
+import { useMistakeReview } from "@/hooks/use-mistake-review";
 import { useLearningPlanGeneration } from "@/hooks/use-learning-plan-generation";
+import { getSetupDraft } from "@/lib/learning-plan-generation";
+import { planPlacement } from "@/lib/placement";
+import { plannedDays, planFinished } from "@/lib/plan-duration";
+import { overallScore } from "@/lib/study-progress";
+import { useAuth } from "@/lib/AuthContext";
 import { useLanguage } from "@/lib/LanguageContext";
+import ProgressStats from "@/components/learning/ProgressStats";
+import SocraticChatPanel from "@/components/learning/SocraticChatPanel";
+import DailyReminder from "@/components/DailyReminder";
+import AssignmentList from "@/components/learning/AssignmentList";
+
+const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#104c3d] px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-950";
+const panel = "rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6";
+const shortcuts = [
+  { page: "SocraticChat", title: "nav.socraticGuide", subtitle: "dashboard.guideDescription", icon: Sparkles },
+  { page: "SocraticForum", title: "nav.forum", subtitle: "dashboard.forumDescription", icon: MessagesSquare },
+  { page: "Practice", title: "nav.practice", subtitle: "practice.intro", icon: BookOpen },
+  { page: "KnowledgeGraph", title: "nav.graph", subtitle: "dashboard.graphDescription", icon: Network },
+];
+
+function ReviewLink({ showEmpty = true }) {
+  const { formatDate, t } = useLanguage();
+  const { data, isError } = useMistakeReview();
+  if (!showEmpty && !data?.due_count && !data?.next_due_on) return null;
+  let detail;
+  if (isError) detail = t("review.openQueue");
+  else if (data?.due_count) detail = t("review.dueCount", { count: data.due_count });
+  else if (data?.next_due_on) detail = t("review.nextDue", { date: formatDate(data.next_due_on) });
+  else if (data) detail = t("review.empty");
+
+  return (
+    <Link to="/TodayReview" className="flex min-h-14 items-center gap-3 rounded-xl bg-[#e5f2e3] p-3 text-emerald-950 hover:bg-emerald-100">
+      <RotateCcw size={18} aria-hidden className="shrink-0" />
+      <span>
+        <span className="block text-sm font-bold">{t("review.title")}</span>
+        {detail && <span className="block text-xs text-emerald-900">{detail}</span>}
+      </span>
+      <ChevronRight size={16} aria-hidden className="ml-auto shrink-0" />
+    </Link>
+  );
+}
+
+function Explore() {
+  const { t } = useLanguage();
+  return (
+    <section>
+      <h2 className="mb-3 text-lg font-bold">{t("home.browse")}</h2>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {shortcuts.map(({ page, title, subtitle, icon: Icon }) => (
+          <Link to={"/" + page} key={page} className={panel + " group flex flex-col gap-2 hover:border-emerald-600"}>
+            <div className="flex items-center gap-2 text-emerald-900">
+              <Icon size={19} /><span className="font-bold">{t(title)}</span>
+              <ArrowRight size={16} className="ml-auto transition-transform group-hover:translate-x-1" />
+            </div>
+            <p className="text-sm leading-relaxed text-slate-600">{t(subtitle)}</p>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function FirstPlan({ user, generation }) {
+  const { t } = useLanguage();
+  const running = generation.status === "running";
+  const failed = generation.status === "failed";
+  const draft = getSetupDraft(user.id);
+  const title = failed ? "dashboard.generationPaused" : running ? "dashboard.generationRunning" : "home.first";
+  const action = failed ? "dashboard.resumeGeneration" : running ? "dashboard.viewProgress"
+    : draft ? "home.resumeDraft" : "dashboard.createPlan";
+  return (
+    <>
+      <section className="grid overflow-hidden rounded-3xl border border-emerald-900/10 bg-[#e5f2e3] lg:grid-cols-[1.4fr_1fr]">
+        <div className="p-6 sm:p-9 lg:py-12">
+          <Compass className="mb-4 text-emerald-800" size={30} />
+          <h2 className="max-w-md text-3xl font-extrabold leading-tight tracking-tight text-[#153f31]">{t(title)}</h2>
+          <p className="my-4 max-w-lg text-sm leading-6 text-[#416354]">
+            {failed ? t("dashboard.savedSteps") : running ? t("generation.stage." + generation.currentStage) : t("home.firstHint")}
+          </p>
+          <Link to={running || failed ? "/Setup" : "/Setup?new=1"} className={primary}>{t(action)}<ArrowRight size={16} /></Link>
+        </div>
+        <img src={import.meta.env.BASE_URL + "trail.webp"} alt="" className="h-40 w-full object-cover object-[center_59%] lg:h-0 lg:min-h-full" />
+      </section>
+      <section className={panel}>
+        <ol className="grid gap-5 lg:grid-cols-3">
+          {[{ icon: Target, key: "home.firstStep" }, { icon: BookOpen, key: "home.secondStep" }, { icon: ClipboardCheck, key: "home.thirdStep" }].map(({ icon: Icon, key }, index) => (
+            <li key={key} className="flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-800"><Icon size={20} /></span>
+              <div><span className="text-xs font-bold text-slate-500">0{index + 1}</span><p className="text-sm font-bold">{t(key)}</p></div>
+            </li>
+          ))}
+        </ol>
+        <Link to="/Settings" className="mt-5 flex flex-wrap items-center gap-2 border-t pt-4 text-sm font-semibold text-emerald-900">
+          <GraduationCap size={18} />
+          {user.joined_class_code ? t("home.connected", { code: user.joined_class_code }) : t("home.join")}
+          <span className="ml-auto underline underline-offset-4">{t(user.joined_class_code ? "settings.class" : "settings.join")}</span>
+        </Link>
+      </section>
+      <Explore />
+    </>
+  );
+}
+
+function LearningOverview({ plan, records, errors }) {
+  const { formatDate, t } = useLanguage();
+  const latest = records[0];
+  const finished = planFinished(plan, latest);
+  const total = plannedDays(plan);
+  const completed = records.filter((r) => r.status === "completed");
+  const done = completed.length;
+  const action = latest?.status === "completed" ? "home.review"
+    : latest?.status === "pending_grading" ? "home.retry" : "home.practice";
+  return (
+    <>
+      <section className="grid gap-4 lg:grid-cols-[1.7fr_1fr]">
+        <div className="min-w-0 rounded-3xl bg-[#104c3d] p-6 text-white sm:p-8">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-emerald-100">
+            <BookOpen size={18} />{t(finished ? "home.finished" : "home.today")}
+            <span className="ml-auto rounded-full bg-white/10 px-3 py-1 text-xs">{t("common.day", { day: latest?.day_number || 1 })}</span>
+          </div>
+          <h2 className="mt-6 break-words text-3xl font-extrabold tracking-tight">{plan.program_name}</h2>
+          <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-emerald-50">
+            <Clock size={15} />{t("profile.minutes", { count: plan.daily_available_minutes })} · {plan.total_duration}
+          </p>
+          {total && (
+            <div className="mt-6">
+              <p className="mb-2 text-sm">{t("home.duration", { done, total })}</p>
+              <div className="h-2 overflow-hidden rounded-full bg-white/20">
+                <div className="h-full rounded-full bg-[#ffd070]" style={{ width: Math.min(100, done * 100 / total) + "%" }} />
+              </div>
+            </div>
+          )}
+          <div className="mt-7 flex flex-wrap gap-3">
+            <Link to="/DailyCheckIn" className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-emerald-950 hover:bg-emerald-50">
+              {t(action)}<ArrowRight size={16} />
+            </Link>
+            {finished && <Link to="/Setup?new=1" className="rounded-xl border border-white/50 px-4 py-3 text-sm font-bold">{t("layout.newPlan")}</Link>}
+          </div>
+        </div>
+        <section className={panel + " flex min-w-0 flex-col"}>
+          <h2 className="mb-3 font-bold">{t("home.todo")}</h2>
+          <ReviewLink />
+          {planPlacement(plan) && <Link to="/KnowledgeGraph" className="mt-3 flex items-center gap-3 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-950">
+            <Network size={18} />{t("placement.link")}<ChevronRight size={16} className="ml-auto" />
+          </Link>}
+          {[
+            { to: "/ErrorBook", icon: BookMarked, label: t("review.browseMistakes") },
+            { to: "/PlanView", icon: Map, label: t("nav.plan") },
+            { to: "/SocraticChat", icon: CircleHelp, label: t("nav.socraticGuide") },
+          ].map(({ to, icon: Icon, label }) => (
+            <Link key={to} to={to} className="mt-3 flex flex-1 items-center gap-3 rounded-xl bg-emerald-50/70 p-3 text-sm font-semibold text-emerald-900 hover:bg-emerald-100">
+              <Icon size={18} className="shrink-0" />{label}<ChevronRight size={16} className="ml-auto shrink-0" />
+            </Link>
+          ))}
+        </section>
+      </section>
+      <section className={panel}>
+        <h2 className="mb-2 text-lg font-bold">{t("dashboard.recentCheckIns")}</h2>
+        {!records.length && <p className="text-sm text-slate-600">{t("home.noData")}</p>}
+        {records.slice(0, 7).map((record) => (
+          <Link key={record.id} to={"/DailyCheckIn?record_id=" + record.id}
+            className="flex flex-wrap items-center gap-3 border-t py-3 text-sm hover:text-emerald-800">
+            <span className="flex items-center gap-2 font-bold">
+              {record.status === "completed" ? <Check size={17} className="text-emerald-700" /> : <Clock size={17} />}
+              {t("common.day", { day: record.day_number })}
+            </span>
+            <span className="text-slate-500">{formatDate(record.date)}</span>
+            <span className="ml-auto flex items-center gap-2 text-xs font-bold text-emerald-900">
+              {record.status === "completed"
+                ? (overallScore(record) == null ? "—" : overallScore(record) + "%")
+                : t(record.status === "pending_grading" ? "dashboard.awaitingGrading" : "dashboard.awaitingAnswers")}
+              <ChevronRight size={15} />
+            </span>
+          </Link>
+        ))}
+      </section>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {[["plan.minimumGoal", plan.minimum_goal], ["plan.sprintGoal", plan.sprint_goal]].map(([label, goal]) => (
+          <section key={label} className={panel + " min-w-0 break-words"}>
+            <h2 className="mb-2 flex items-center gap-2 text-sm font-bold text-emerald-800"><Target size={17} />{t(label)}</h2>
+            <p className="text-sm leading-6">{goal}</p>
+          </section>
+        ))}
+      </div>
+      {completed.length > 0 && <ProgressStats records={records} errors={errors} />}
+      <Explore />
+      <SocraticChatPanel activePlan={plan} />
+      {!finished && <DailyReminder records={records} />}
+    </>
+  );
+}
 
 export default function Dashboard() {
   const { user } = useAuth();
-  const { formatDate, t } = useLanguage();
-  const generation = useLearningPlanGeneration(user?.id);
-  const generationLabel = generation.currentStage
-    ? t(`generation.stage.${generation.currentStage}`)
-    : generation.statusLabel;
-  const {
-    data: plans = [],
-    error: plansError,
-    isFetching: plansFetching,
-    isLoading: plansLoading,
-    refetch: refetchPlans,
-  } = useQuery({
-    queryKey: ACTIVE_PLANS_QUERY_KEY,
-    queryFn: () => fetchActivePlans(),
-  });
-
-  const activePlan = selectActivePlan(plans);
-
-  useEffect(() => {
-    if (generation.status === "completed") {
-      void refetchPlans();
-    }
-  }, [generation.status, refetchPlans]);
-
-  const { data: records } = useQuery({
-    queryKey: ['records', activePlan?.id],
-    queryFn: () => base44.entities.CheckInRecord.filter({ plan_id: activePlan?.id }, '-day_number', 100),
-    enabled: !!activePlan,
-    initialData: []
-  });
-
-  const { data: errors } = useQuery({
-    queryKey: ['errors', activePlan?.id],
-    queryFn: () => base44.entities.ErrorBookEntry.filter({ plan_id: activePlan?.id }, '-created_date', 500),
-    enabled: !!activePlan,
-    initialData: []
-  });
-
-  if (plansLoading || (!activePlan && plansFetching)) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
-      </div>
-    );
-  }
-
-  if (plansError) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="max-w-md text-center">
-          <div className="w-16 h-16 bg-red-50 rounded-2xl flex items-center justify-center mx-auto mb-6">
-            <AlertTriangle className="w-8 h-8 text-red-500" />
-          </div>
-          <h2 className="text-2xl font-bold text-slate-800 mb-2">{t("dashboard.planUnavailable")}</h2>
-          <p className="text-slate-500 mb-6">{t("dashboard.planUnavailableDescription")}</p>
-          <Button
-            onClick={() => refetchPlans()}
-            className="bg-slate-800 hover:bg-slate-700 text-white"
-          >
-            {t("dashboard.retry")}
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  if (!activePlan) {
-    const generationInProgress = generation.status === "running";
-    const generationFailed = generation.status === "failed";
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="text-center">
-          <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6 ${
-            generationFailed ? "bg-red-50" : generationInProgress ? "bg-blue-50" : "bg-slate-100"
-          }`}>
-            {generationFailed
-              ? <AlertTriangle className="w-8 h-8 text-red-500" />
-              : generationInProgress
-                ? <Sparkles className="w-8 h-8 text-blue-500" />
-                : <BookOpen className="w-8 h-8 text-slate-400" />}
-          </div>
-          <h2 className="text-2xl font-bold text-slate-800 mb-2">
-            {generationFailed
-              ? t("dashboard.generationPaused")
-              : generationInProgress
-                ? t("dashboard.generationRunning")
-                : t("dashboard.noActivePlan")}
-          </h2>
-          <p className="text-slate-500 mb-6">
-            {generationFailed
-              ? t("dashboard.savedSteps")
-              : generationInProgress
-                ? t("dashboard.continueUsing", { status: generationLabel })
-                : t("dashboard.createFirstPlan")}
-          </p>
-          <Button
-            onClick={() => navigateToPage("Setup")}
-            className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
-          >
-            {generationInProgress || generationFailed
-              ? <Sparkles className="w-4 h-4" />
-              : <Plus className="w-4 h-4" />}
-            {generationFailed
-              ? t("dashboard.resumeGeneration")
-              : generationInProgress
-                ? t("dashboard.viewProgress")
-                : t("dashboard.createPlan")}
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  const latestRecord = records[0];
-  const needsAnswers = latestRecord?.status === "pending_answers";
-  const needsGrading = latestRecord?.status === "pending_grading";
-  const isComplete = latestRecord?.status === "completed";
-  const isConflictPeriod = activePlan.current_phase === "conflict_avoidance";
-
-  return (
-    <>
-    <div className="min-h-screen bg-slate-50 p-4 md:p-8">
-      <div className="max-w-6xl mx-auto space-y-6">
-        {/* Daily Reminder */}
-        <DailyReminder />
-
-        {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-800">{activePlan.program_name}</h1>
-            <p className="text-sm text-slate-500 mt-1">
-              {t("dashboard.planSummary", {
-                day: activePlan.current_day,
-                duration: activePlan.total_duration,
-              })}
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <Badge className={
-              activePlan.current_phase === 'intensive' ? 'bg-blue-100 text-blue-700' :
-              activePlan.current_phase === 'conflict_avoidance' ? 'bg-amber-100 text-amber-700' :
-              'bg-emerald-100 text-emerald-700'
-            }>
-              {activePlan.current_phase === 'intensive' ? `📘 ${t("dashboard.intensive")}` :
-               activePlan.current_phase === 'conflict_avoidance' ? `🛡️ ${t("dashboard.conflictAvoidance")}` :
-               `🚀 ${t("dashboard.finalSprint")}`}
-            </Badge>
-          </div>
-        </div>
-
-        {/* Quick Actions */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card
-            className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow"
-            onClick={() => navigateToPage("DailyCheckIn")}
-          >
-            <CardContent className="p-6 flex items-center gap-4">
-              <div className="w-12 h-12 bg-emerald-50 rounded-xl flex items-center justify-center flex-shrink-0">
-                <Calendar className="w-6 h-6 text-emerald-600" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-slate-700">{t("dashboard.dailyCheckIn")}</p>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {needsAnswers ? t("dashboard.submitAnswers") :
-                   needsGrading ? t("dashboard.viewGrading") :
-                   isComplete ? t("dashboard.generateNextDay") :
-                   t("dashboard.startToday")}
-                </p>
-              </div>
-              <ArrowRight className="w-4 h-4 text-slate-300" />
-            </CardContent>
-          </Card>
-
-          <Card
-            className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow"
-            onClick={() => navigateToPage("ErrorBook")}
-          >
-            <CardContent className="p-6 flex items-center gap-4">
-              <div className="w-12 h-12 bg-red-50 rounded-xl flex items-center justify-center flex-shrink-0">
-                <BookMarked className="w-6 h-6 text-red-500" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-slate-700">{t("nav.errors")}</p>
-                <p className="text-xs text-slate-400 mt-0.5">{t("dashboard.errorsRecorded", { count: errors.length })}</p>
-              </div>
-              <ArrowRight className="w-4 h-4 text-slate-300" />
-            </CardContent>
-          </Card>
-
-          <Card
-            className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow"
-            onClick={() => navigateToPage("PlanView")}
-          >
-            <CardContent className="p-6 flex items-center gap-4">
-              <div className="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center flex-shrink-0">
-                <Target className="w-6 h-6 text-blue-500" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-slate-700">{t("dashboard.fullPlan")}</p>
-                <p className="text-xs text-slate-400 mt-0.5">{t("dashboard.fullPlanDescription")}</p>
-              </div>
-              <ArrowRight className="w-4 h-4 text-slate-300" />
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Forum + Knowledge Graph row */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card
-            className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow bg-gradient-to-r from-slate-900 to-slate-800 text-white"
-            onClick={() => navigateToPage("SocraticForum")}
-          >
-            <CardContent className="p-5 flex items-center gap-4">
-              <div className="w-12 h-12 bg-violet-500/20 rounded-xl flex items-center justify-center flex-shrink-0">
-                <MessageSquare className="w-6 h-6 text-violet-300" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-white">{t("dashboard.forumTitle")}</p>
-                <p className="text-xs text-slate-400 mt-0.5">{t("dashboard.forumDescription")}</p>
-              </div>
-              <ArrowRight className="w-4 h-4 text-slate-500" />
-            </CardContent>
-          </Card>
-          <Card
-            className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow bg-gradient-to-r from-slate-900 to-slate-800 text-white"
-            onClick={() => navigateToPage("KnowledgeGraph")}
-          >
-            <CardContent className="p-5 flex items-center gap-4">
-              <div className="w-12 h-12 bg-cyan-500/20 rounded-xl flex items-center justify-center flex-shrink-0">
-                <Network className="w-6 h-6 text-cyan-300" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-white">{t("dashboard.graphTitle")}</p>
-                <p className="text-xs text-slate-400 mt-0.5">{t("dashboard.graphDescription")}</p>
-              </div>
-              <ArrowRight className="w-4 h-4 text-slate-500" />
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Socratic Guide Banner */}
-        <Card
-          className="border-0 shadow-sm cursor-pointer hover:shadow-md transition-shadow bg-gradient-to-r from-violet-50 to-purple-50 border border-violet-100"
-          onClick={() => navigateToPage("SocraticChat")}
-        >
-          <CardContent className="p-5 flex items-center gap-4">
-            <div className="w-12 h-12 bg-violet-100 rounded-xl flex items-center justify-center flex-shrink-0">
-              <Sparkles className="w-6 h-6 text-violet-600" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="font-semibold text-slate-700">{t("dashboard.guideTitle")}</p>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {t("dashboard.guideDescription")}
-              </p>
-            </div>
-            <div className="flex flex-col items-end gap-1">
-              <ArrowRight className="w-4 h-4 text-violet-400" />
-              <span className="text-xs text-violet-500 font-medium">{t("dashboard.openChat")}</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Goals */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Card className="border-0 shadow-sm">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-slate-500 flex items-center gap-2">
-                <Target className="w-4 h-4" /> {t("plan.minimumGoal")}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-slate-700">{activePlan.minimum_goal}</p>
-            </CardContent>
-          </Card>
-          <Card className="border-0 shadow-sm">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-slate-500 flex items-center gap-2">
-                🚀 {t("plan.sprintGoal")}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-slate-700">{activePlan.sprint_goal}</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Info row */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[
-            { icon: Clock, label: t("dashboard.dailyTime"), value: t("profile.minutes", { count: activePlan.daily_available_minutes }) },
-            { icon: Calendar, label: t("dashboard.startDate"), value: formatDate(activePlan.start_date) || '-' },
-            { icon: BarChart3, label: t("dashboard.daysStudied"), value: records.filter(r => r.status === 'completed').length },
-            { icon: BookMarked, label: t("dashboard.errorsToReview"), value: errors.filter(e => !e.review_completed).length },
-          ].map((item, i) => (
-            <Card key={i} className="border-0 shadow-sm">
-              <CardContent className="p-4 flex items-center gap-3">
-                <item.icon className="w-4 h-4 text-slate-400" />
-                <div>
-                  <p className="text-xs text-slate-400">{item.label}</p>
-                  <p className="font-semibold text-slate-700">{item.value}</p>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-
-        {/* Progress Stats */}
-        <ProgressStats records={records} errors={errors} />
-
-        {/* Recent records */}
-        {records.length > 0 && (
-          <Card className="border-0 shadow-sm">
-            <CardHeader>
-              <CardTitle className="text-lg">{t("dashboard.recentCheckIns")}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-2">
-                {records.slice(0, 7).map(rec => (
-                  <div
-                    key={rec.id}
-                    className="flex items-center justify-between py-2 px-3 rounded-lg hover:bg-slate-50 cursor-pointer"
-                    onClick={() => {
-                      const params = new URLSearchParams({ record_id: rec.id });
-                      navigateToPage("DailyCheckIn", params);
-                    }}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="text-sm font-mono text-slate-400">{t("common.day", { day: rec.day_number })}</span>
-                      <span className="text-sm text-slate-600">{formatDate(rec.date)}</span>
-                      <Badge variant="outline" className="text-xs">
-                        {rec.scenario_type === 'conflict_avoidance'
-                          ? `🛡️ ${t("dashboard.insulation")}`
-                          : `📖 ${t("dashboard.study")}`}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      {rec.basic_accuracy != null && (
-                        <span className={`text-xs font-mono ${rec.basic_accuracy >= 85 ? 'text-emerald-600' : 'text-amber-600'}`}>
-                          DR: {rec.basic_accuracy}%
-                        </span>
-                      )}
-                      {rec.advanced_accuracy != null && (
-                        <span className={`text-xs font-mono ${rec.advanced_accuracy >= 75 ? 'text-emerald-600' : 'text-amber-600'}`}>
-                          AS: {rec.advanced_accuracy}%
-                        </span>
-                      )}
-                      <Badge className={
-                        rec.status === 'completed' ? 'bg-emerald-100 text-emerald-700' :
-                        rec.status === 'pending_answers' ? 'bg-amber-100 text-amber-700' :
-                        'bg-blue-100 text-blue-700'
-                      }>
-                        {rec.status === 'completed' ? t("dashboard.done") :
-                         rec.status === 'pending_answers' ? t("dashboard.awaitingAnswers") :
-                         rec.status === 'pending_grading' ? t("dashboard.awaitingGrading") : rec.status}
-                      </Badge>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-      </div>
+  const { t, formatDate } = useLanguage();
+  const generation = useLearningPlanGeneration(user.id);
+  const active = useActivePlan();
+  const plan = active.data;
+  const records = usePlanProgress(plan?.id);
+  const errors = usePlanMistakes(plan?.id);
+  const failed = [active, records, errors].find((query) => query.isError);
+  if (failed) return (
+    <div className="space-y-4 p-8 text-center">
+      <p role="alert">{t("learning.loadFailed")}</p>
+      <button className={primary} onClick={() => failed.refetch()}>{t("auth.retry")}</button>
     </div>
-
-    {/* Floating Socratic Chat Panel */}
-
-    <SocraticChatPanel activePlan={activePlan} />
-    </>
+  );
+  if (active.isLoading || records.isLoading || errors.isLoading) {
+    return <p role="status" className="p-8 text-center">{t("common.loading")}</p>;
+  }
+  return (
+    <div className="mx-auto max-w-[1140px] space-y-6 p-4 text-slate-800 sm:p-7 lg:p-10">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="min-w-0 break-words text-2xl font-extrabold tracking-tight text-[#183f34]">
+          {t("home.welcome", { name: user.full_name || user.email.split("@")[0] })}
+        </h1>
+        <span className="text-sm font-semibold text-slate-500">{formatDate(new Date(), { weekday: "short" })}</span>
+      </header>
+      <AssignmentList compact />
+      {plan ? <LearningOverview plan={plan} records={records.data || []} errors={errors.data || []} />
+        : <><ReviewLink showEmpty={false} /><FirstPlan user={user} generation={generation} /></>}
+    </div>
   );
 }

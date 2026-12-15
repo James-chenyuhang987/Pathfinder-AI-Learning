@@ -1,18 +1,19 @@
 import React, { useRef, useState, useEffect } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { planFinished } from "@/lib/plan-duration";
+import { useSearchParams } from "react-router-dom";
+import { writeAnswers } from "@/lib/answer-drafts";
 import { navigateToPage } from "@/utils";
 import ContentDisplay from "../components/learning/ContentDisplay";
 import AnswerSubmission from "../components/learning/AnswerSubmission";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft, ChevronRight, Zap, Flame, Shield, Trophy, Star, Target, Swords } from "lucide-react";
 import GeneratingProgress from "../components/learning/GeneratingProgress";
-import {
-  ACTIVE_PLANS_QUERY_KEY,
-  fetchActivePlan,
-  fetchActivePlans,
-  selectActivePlan,
-} from "@/lib/learning-plans";
+import { useActivePlan } from "@/hooks/use-active-plan";
+import { usePlanProgress } from "@/hooks/use-plan-history";
+import { overallScore, studyStreak } from "@/lib/study-progress";
+import { activePlanForUserQueryKey, fetchActivePlanForUser } from "@/lib/learning-plans";
 import { toast } from "@/components/ui/use-toast";
 import { useLanguage } from "@/lib/LanguageContext";
 import { useAuth } from "@/lib/AuthContext";
@@ -23,7 +24,7 @@ function XPBar({ current, max, label }) {
     <div className="w-full">
       <div className="flex justify-between text-xs mb-1">
         <span className="text-amber-700 font-semibold">{label}</span>
-        <span className="text-amber-600 font-mono">{current}/{max} XP</span>
+        <span className="text-amber-600 font-mono">{current}/{max} EXP</span>
       </div>
       <div className="h-3 bg-amber-100 rounded-full overflow-hidden border border-amber-200">
         <div
@@ -40,7 +41,7 @@ function AccuracyBar({ value, label, color }) {
   return (
     <div className="flex-1">
       <div className="flex justify-between text-xs mb-1">
-        <span className="text-slate-500">{label}</span>
+        <span className="font-semibold text-emerald-50">{label}</span>
         <span className={`font-bold font-mono ${color}`}>{pct}%</span>
       </div>
       <div className="h-4 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
@@ -82,7 +83,7 @@ function MissionBadge({ status, day }) {
 export default function DailyCheckIn() {
   const { t } = useLanguage();
   const { user, refreshUser } = useAuth();
-  const urlParams = new URLSearchParams(window.location.search);
+  const [urlParams, setParams] = useSearchParams();
   const recordIdParam = urlParams.get("record_id");
 
   const queryClient = useQueryClient();
@@ -93,51 +94,46 @@ export default function DailyCheckIn() {
   const operationRef = useRef(false);
   const answerDraftRef = useRef(null);
 
-  const { data: plans } = useQuery({
-    queryKey: ACTIVE_PLANS_QUERY_KEY,
-    queryFn: () => fetchActivePlans(),
-    initialData: []
-  });
-  const plan = selectActivePlan(plans);
+  const { data: plan, isLoading: planLoading, isError: planError, refetch: refreshPlan } = useActivePlan();
 
-  const { data: records } = useQuery({
-    queryKey: ['records', plan?.id],
-    queryFn: () => base44.entities.CheckInRecord.filter({ plan_id: plan?.id }, '-day_number', 100),
-    enabled: !!plan,
-    initialData: []
+  const { data: records = [], isLoading: recordsLoading, isError: recordsError, refetch: refreshRecords } = usePlanProgress(plan?.id);
+  const recordId = recordIdParam || records[0]?.id;
+  const requested = useQuery({
+    queryKey: ["record", user.id, plan?.id, recordId],
+    enabled: Boolean(plan && recordId && !recordsLoading && !recordsError),
+    queryFn: async () => {
+      if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(recordId)) return null;
+      const [record] = await base44.entities.CheckInRecord.filter(
+        { owner_id: user.id, plan_id: plan.id, id: recordId }, null, 1,
+      );
+      return record || null;
+    },
   });
-
-  const currentRecord = recordIdParam
-    ? records.find(r => r.id === recordIdParam)
-    : records[0];
+  const currentRecord = requested.data;
+  const complete = currentRecord?.status === "completed";
+  const accuracy = currentRecord ? overallScore(currentRecord) : null;
 
   useEffect(() => {
-    if (currentRecord) {
-      if (currentRecord.status === "completed" && currentRecord.grading_result) setViewMode("grading");
-      else setViewMode("content"); // Always start at briefing — battle button is inside it
-    }
-  }, [currentRecord?.id]);
+    if (!currentRecord?.id) return;
+    if (complete) writeAnswers(user.id, currentRecord.id, null);
+    setViewMode(complete ? "grading" : "content");
+    setXpAnimated(false);
+  }, [currentRecord?.id, complete, user.id]);
 
   useEffect(() => {
-    if (viewMode === "grading") {
-      setTimeout(() => setXpAnimated(true), 300);
-    }
+    if (viewMode !== "grading") return;
+    const timer = setTimeout(() => setXpAnimated(true), 300);
+    return () => clearTimeout(timer);
   }, [viewMode]);
 
-  // Compute XP and streak
+  // Compute EXP and streak
   const completedRecords = records.filter(r => r.status === 'completed' && r.basic_accuracy != null);
   const calculatedXP = completedRecords.reduce((sum, r) => sum + Math.round((r.basic_accuracy || 0) + (r.advanced_accuracy || 0) * 1.5), 0);
   const totalXP = user?.xp_lifetime ?? calculatedXP;
   const level = Math.floor(totalXP / 500) + 1;
   const xpInLevel = totalXP % 500;
 
-  // Compute streak
-  const sortedCompleted = [...completedRecords].sort((a, b) => b.day_number - a.day_number);
-  let streak = 0;
-  for (let i = 0; i < sortedCompleted.length; i++) {
-    if (sortedCompleted[i].day_number === (sortedCompleted[0]?.day_number - i)) streak++;
-    else break;
-  }
+  const streak = studyStreak(records);
 
   const generateNewDay = async () => {
     if (!plan || operationRef.current) return;
@@ -145,7 +141,7 @@ export default function DailyCheckIn() {
     setLoading(true);
     setViewMode("content");
     try {
-      const activePlan = await fetchActivePlan();
+      const activePlan = await fetchActivePlanForUser(user.id);
       if (!activePlan || activePlan.id !== plan.id) {
         throw new Error("The active plan changed. Reload before generating the next mission.");
       }
@@ -154,7 +150,7 @@ export default function DailyCheckIn() {
       const result = await base44.operations.createCheckIn(plan.id);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["records", plan.id] }),
-        queryClient.invalidateQueries({ queryKey: ACTIVE_PLANS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: activePlanForUserQueryKey(user.id) }),
       ]);
       if (result.already_exists) {
         toast({
@@ -168,7 +164,7 @@ export default function DailyCheckIn() {
       toast({
         variant: "destructive",
         title: t("checkIn.generateFailed"),
-        description: generationError.message || t("checkIn.generateFailedDescription"),
+        description: t("checkIn.generateFailedDescription"),
       });
     } finally {
       operationRef.current = false;
@@ -181,7 +177,7 @@ export default function DailyCheckIn() {
     if (!currentRecord || !plan || operationRef.current) return;
     operationRef.current = true;
     setLoading(true);
-    setGenStatus(`⚔️ ${t("checkIn.grading")}`);
+    setGenStatus(t("checkIn.grading"));
     answerDraftRef.current = { recordId: currentRecord.id, ...answers };
     try {
       const matchingRecords = await base44.entities.CheckInRecord.filter({ id: currentRecord.id });
@@ -220,7 +216,7 @@ export default function DailyCheckIn() {
         .filter((record) => record.status === "completed" && record.id !== freshRecord.id)
         .sort((a, b) => b.day_number - a.day_number);
       const highAccuracyStreak =
-        overallAccuracy >= 90 && priorCompleted[0]?.overall_accuracy >= 90;
+        overallAccuracy >= 90 && priorCompleted.length > 0 && overallScore(priorCompleted[0]) >= 90;
 
       const targetPhase = isConflict
         ? null
@@ -231,7 +227,7 @@ export default function DailyCheckIn() {
             : null;
       if (targetPhase) {
         try {
-          const latestActivePlan = await fetchActivePlan();
+          const latestActivePlan = await fetchActivePlanForUser(user.id);
           if (!latestActivePlan || latestActivePlan.id !== plan.id) {
             throw new Error("The active plan changed before adaptation was applied.");
           }
@@ -240,23 +236,23 @@ export default function DailyCheckIn() {
           console.error("Grading completed but plan adaptation failed:", adaptationError);
           toast({
             variant: "destructive",
-            title: "Answers graded; plan adaptation needs retry",
-            description: adaptationError.message,
+            title: t("checkIn.adaptationFailed"),
           });
         }
       }
 
+      queryClient.setQueryData(["record", user.id, plan.id, freshRecord.id], gradedRecord);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["records", plan.id] }),
         queryClient.invalidateQueries({ queryKey: ["errors", plan.id] }),
-        queryClient.invalidateQueries({ queryKey: ["error_book_graph", plan.id] }),
-        queryClient.invalidateQueries({ queryKey: ACTIVE_PLANS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: activePlanForUserQueryKey(user.id) }),
       ]);
       try {
         await refreshUser();
       } catch (profileError) {
         console.error("Grading completed but the EXP balance could not be refreshed.", profileError);
       }
+      writeAnswers(user.id, currentRecord.id, null);
       answerDraftRef.current = null;
       setViewMode("grading");
     } catch (gradingError) {
@@ -264,10 +260,13 @@ export default function DailyCheckIn() {
       toast({
         variant: "destructive",
         title: t("checkIn.gradingFailed"),
-        description: `${gradingError.message || "The response was invalid."} Your answers remain on this page; retry before leaving.`,
+        description: t("checkIn.gradingHint"),
       });
-      await queryClient.invalidateQueries({ queryKey: ["records", plan.id] });
-      setViewMode("answers");
+      const [updated] = await Promise.all([
+        requested.refetch(),
+        queryClient.invalidateQueries({ queryKey: ["records", plan.id] }),
+      ]);
+      setViewMode(updated.data?.status === "completed" ? "grading" : "answers");
     } finally {
       operationRef.current = false;
       setLoading(false);
@@ -275,6 +274,23 @@ export default function DailyCheckIn() {
     }
   };
 
+  if (planLoading || recordsLoading || requested.isLoading) {
+    return <p role="status" className="p-8 text-center">{t("common.loading")}</p>;
+  }
+  if (planError || recordsError || requested.isError || (recordId && !currentRecord)) {
+    const missing = Boolean(recordIdParam && !planError && !recordsError && !requested.isError);
+    return (
+      <div className="mx-auto max-w-md space-y-4 p-8 text-center">
+        <p role="alert">{t(missing ? "checkIn.recordMissing" : "learning.loadFailed")}</p>
+        <Button onClick={() => {
+          if (missing) setParams({}, { replace: true });
+          else if (planError) void refreshPlan();
+          else if (recordsError || !currentRecord && !requested.isError) void refreshRecords();
+          else void requested.refetch();
+        }}>{t(missing ? "checkIn.currentLesson" : "auth.retry")}</Button>
+      </div>
+    );
+  }
   if (!plan) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex items-center justify-center">
@@ -288,6 +304,7 @@ export default function DailyCheckIn() {
     );
   }
 
+  const finished = planFinished(plan, currentRecord);
   const earnedXP = currentRecord?.xp_awarded || 0;
 
   return (
@@ -295,7 +312,7 @@ export default function DailyCheckIn() {
       <div className="max-w-4xl mx-auto px-4 py-6">
 
         {/* Top bar */}
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <Button variant="ghost" onClick={() => navigateToPage("Dashboard")}
             className="text-slate-500 gap-2 hover:text-slate-700">
             <ArrowLeft className="w-4 h-4" /> {t("checkIn.base")}
@@ -312,9 +329,9 @@ export default function DailyCheckIn() {
           </div>
         </div>
 
-        {/* XP bar */}
+        {/* EXP bar */}
         <div className="bg-white rounded-2xl shadow-sm border border-amber-100 p-4 mb-5">
-          <div className="flex items-center justify-between mb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 bg-amber-100 rounded-lg flex items-center justify-center">
                 <Trophy className="w-4 h-4 text-amber-600" />
@@ -347,7 +364,7 @@ export default function DailyCheckIn() {
             <p className="text-slate-500 mb-6">{t("checkIn.firstMission")}</p>
             <Button onClick={generateNewDay}
               className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white gap-2 h-12 px-8 shadow-md font-bold">
-              🗡️ {t("checkIn.launchMission")} <ChevronRight className="w-4 h-4" />
+              {t("checkIn.launchMission")} <ChevronRight className="w-4 h-4" />
             </Button>
           </div>
         )}
@@ -358,7 +375,7 @@ export default function DailyCheckIn() {
             <div className="flex gap-1.5 mb-5 bg-white rounded-xl p-1.5 shadow-sm border border-slate-100">
               {[
                 { key: "content", label: `📖 ${t("checkIn.studyContent")}`, show: true },
-                { key: "answers", label: `⚔️ ${t("checkIn.battle")}`, show: currentRecord.status === "pending_answers" || currentRecord.status === "pending_grading" },
+                { key: "answers", label: `${t("checkIn.battle")}`, show: currentRecord.status === "pending_answers" || currentRecord.status === "pending_grading" },
                 { key: "grading", label: `🏆 ${t("checkIn.results")}`, show: !!currentRecord.grading_result }
               ].filter(t => t.show).map(tab => (
                 <button
@@ -403,7 +420,7 @@ export default function DailyCheckIn() {
                       onClick={() => setViewMode("answers")}
                       className="w-full bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white font-bold h-14 text-base shadow-md"
                     >
-                      ⚔️ {currentRecord.status === "pending_grading"
+                      {currentRecord.status === "pending_grading"
                         ? `${t("checkIn.resubmit")} →`
                         : `${t("checkIn.submitDay", { day: currentRecord.day_number })} →`}
                     </Button>
@@ -415,33 +432,20 @@ export default function DailyCheckIn() {
             {/* Battle / Answer submission */}
             {viewMode === "answers" && (currentRecord.status === "pending_answers" || currentRecord.status === "pending_grading") && (
               <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-                <div className="bg-gradient-to-r from-rose-600 to-red-600 px-6 py-4">
+                <div className="bg-gradient-to-r from-emerald-900 to-teal-800 px-6 py-4">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
                       <Swords className="w-5 h-5 text-white" />
                     </div>
                     <div>
                       <p className="text-white font-bold">{t("checkIn.battleMode", { day: currentRecord.day_number })}</p>
-                      <p className="text-red-200 text-xs">{t("checkIn.answerEach")}</p>
+                      <p className="text-emerald-100 text-xs">{t("checkIn.answerEach")}</p>
                     </div>
                   </div>
                 </div>
                 <div className="p-4">
-                  <AnswerSubmission
-                    onSubmit={handleAnswerSubmit}
-                    loading={loading}
-                    scenarioType={currentRecord.scenario_type}
-                    initialBasic={
-                      answerDraftRef.current?.recordId === currentRecord.id
-                        ? answerDraftRef.current.basic
-                        : currentRecord.user_answers_basic
-                    }
-                    initialAdvanced={
-                      answerDraftRef.current?.recordId === currentRecord.id
-                        ? answerDraftRef.current.advanced
-                        : currentRecord.user_answers_advanced
-                    }
-                  />
+                  <AnswerSubmission key={currentRecord.id} userId={user.id} record={currentRecord}
+                    onSubmit={handleAnswerSubmit} loading={loading} draftRef={answerDraftRef} />
                 </div>
               </div>
             )}
@@ -449,19 +453,20 @@ export default function DailyCheckIn() {
             {/* Results */}
             {viewMode === "grading" && currentRecord.grading_result && (
               <div className="space-y-4">
-                {/* XP earned card */}
+                {/* EXP earned card */}
                 <div className={`rounded-2xl border overflow-hidden shadow-md ${
-                  currentRecord.basic_accuracy >= 60
-                    ? 'bg-gradient-to-r from-emerald-500 to-teal-500 border-emerald-400'
-                    : 'bg-gradient-to-r from-rose-500 to-red-500 border-rose-400'
+                  accuracy >= 60
+                    ? 'bg-gradient-to-r from-emerald-900 to-teal-800 border-emerald-900'
+                    : 'bg-gradient-to-r from-[#244839] to-teal-900 border-emerald-900'
                 }`}>
                   <div className="p-5 flex items-center justify-between">
                     <div>
                       <p className="text-white/80 text-sm font-medium">
-                        {currentRecord.basic_accuracy >= 85 ? `🏆 ${t("checkIn.outstanding")}` :
-                         currentRecord.basic_accuracy >= 60 ? `✅ ${t("checkIn.passed")}` : `❌ ${t("checkIn.failed")}`}
+                        {accuracy == null ? t("checkIn.missionComplete") :
+                         accuracy >= 85 ? t("checkIn.outstanding") :
+                         accuracy >= 60 ? t("checkIn.passed") : t("checkIn.failed")}
                       </p>
-                      <p className="text-white text-3xl font-black mt-1">+{earnedXP} XP</p>
+                      <p className="text-white text-3xl font-black mt-1">{accuracy == null ? "—" : accuracy + "%"} <span className="text-base font-semibold text-emerald-100">· +{earnedXP} EXP</span></p>
                       <p className="text-white/70 text-xs mt-1">{t("checkIn.dayComplete", { day: currentRecord.day_number })}</p>
                     </div>
                     <div className="w-16 h-16 bg-white/20 rounded-2xl flex items-center justify-center">
@@ -469,11 +474,11 @@ export default function DailyCheckIn() {
                     </div>
                   </div>
                   {currentRecord.basic_accuracy != null && (
-                    <div className="bg-black/10 px-5 pb-5 space-y-2.5">
+                    <div className="space-y-3 bg-black/10 px-5 py-4">
                       <AccuracyBar
                         value={currentRecord.basic_accuracy}
                         label={t("checkIn.basicQuestions")}
-                        color={currentRecord.basic_accuracy >= 85 ? 'text-white' : currentRecord.basic_accuracy >= 60 ? 'text-yellow-200' : 'text-red-200'}
+                        color={currentRecord.basic_accuracy >= 85 ? 'text-white' : currentRecord.basic_accuracy >= 60 ? 'text-yellow-200' : 'text-emerald-100'}
                       />
                       {currentRecord.advanced_accuracy != null && (
                         <AccuracyBar
@@ -486,7 +491,7 @@ export default function DailyCheckIn() {
                   )}
                 </div>
 
-                {currentRecord.basic_accuracy < 60 && (
+                {accuracy != null && accuracy < 60 && !finished && !recordIdParam && (
                   <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-xl p-4">
                     <Shield className="w-5 h-5 text-amber-500 flex-shrink-0" />
                     <p className="text-amber-700 text-sm font-medium">
@@ -508,15 +513,28 @@ export default function DailyCheckIn() {
               </div>
             )}
 
+            {currentRecord.status === "completed" && (
+              <div className="mt-5 flex flex-wrap gap-3">
+                <Button variant="outline" onClick={() => navigateToPage("ErrorBook")}>{t("nav.errors")}</Button>
+                <Button variant="outline" onClick={() => navigateToPage("KnowledgeGraph")}>{t("nav.graph")}</Button>
+                {recordIdParam && <Button onClick={() => setParams({})}>{t("checkIn.currentLesson")}</Button>}
+              </div>
+            )}
             {/* Next mission button — shown when the latest record is completed (no pending/active day exists) */}
-            {!recordIdParam && currentRecord.status === "completed" && (
+            {!recordIdParam && finished && (
+              <section className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-emerald-100 p-5 text-emerald-950">
+                <h2 className="text-xl font-bold">{t("home.finished")}</h2>
+                <Button onClick={() => navigateToPage("Setup", new URLSearchParams({ new: "1" }))}>{t("layout.newPlan")}</Button>
+              </section>
+            )}
+            {!recordIdParam && !finished && currentRecord.status === "completed" && (
               <div className="mt-6">
                 <Button
                   onClick={generateNewDay}
                   disabled={loading}
                   className="w-full bg-gradient-to-r from-slate-800 to-slate-700 hover:from-slate-700 hover:to-slate-600 text-white gap-2 h-14 text-base font-bold shadow-md rounded-xl"
                 >
-                  🗡️ {t("checkIn.launchDay", { day: currentRecord.day_number + 1 })} <ChevronRight className="w-5 h-5" />
+                  {t("checkIn.launchDay", { day: currentRecord.day_number + 1 })} <ChevronRight className="w-5 h-5" />
                 </Button>
               </div>
             )}

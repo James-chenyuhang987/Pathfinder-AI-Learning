@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from "react";
+import { AlertCircle, ArrowLeft, ArrowRight, Check, ChevronRight, Eye, EyeOff, Github, Globe2, GraduationCap, Loader2, LogOut, Users } from "lucide-react";
 import { base44 } from "@/api/base44Client";
-import { AlertCircle, BookOpen, Loader2, GraduationCap, Users, Copy, CheckCircle, Eye, EyeOff, Github, Hash, LockKeyhole, Mail } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import Brand from "@/components/Brand";
 import { useAuth } from "@/lib/AuthContext";
 import { consumeAuthRedirectError } from "@/lib/auth-redirect";
 import { useLanguage } from "@/lib/LanguageContext";
 
 const MINIMUM_PASSWORD_LENGTH = 8;
+const recoveryEnabled = import.meta.env.VITE_PASSWORD_RECOVERY === "true";
+const githubEnabled = import.meta.env.VITE_GITHUB_LOGIN !== "false";
+const field = "mt-2 h-12 w-full rounded-xl border border-[#cdd9d1] bg-white px-4 text-base font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:border-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-100 disabled:opacity-60 sm:text-sm";
+const action = "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#104c3d] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#08382d] disabled:cursor-not-allowed disabled:bg-[#51796e]";
 
 function isTooManyAttemptsError(error) {
   const code = String(error?.code || "").toLowerCase();
@@ -47,505 +50,383 @@ function isOAuthRedirectError(error) {
     || code.includes("provider");
 }
 
-function generateClassCode() {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes = new Uint8Array(6);
-  window.crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+function AuthShell({ children }) {
+  const { language, setLanguage, t } = useLanguage();
+  const chinese = language === "zh-CN";
+  return (
+    <main className="mx-auto grid min-h-dvh max-w-[1760px] bg-[#fdfefb] p-4 text-[#173d32] md:grid-cols-[46%_1fr] md:p-5">
+      <aside className="relative hidden overflow-hidden rounded-[28px] bg-[#d9f1d7] md:block">
+        <img className="absolute inset-0 h-full w-full object-cover object-[center_40%]" src={import.meta.env.BASE_URL + "trail.webp"} alt="" />
+        <div className="relative p-[8%]">
+          <Brand />
+          <p className="mt-[min(5vh,4vw)] text-[clamp(2rem,3.9vw,4rem)] font-extrabold leading-[1.08] tracking-[-0.04em]">
+            {t("auth.heroFirst")}<br />{t("auth.heroSecond")}
+          </p>
+        </div>
+      </aside>
+      <section className="flex min-w-0 flex-col px-1 sm:px-8 lg:px-12">
+        <header className="flex items-center justify-between gap-2 py-2 md:justify-end">
+          <span className="inline-flex md:hidden"><Brand /></span>
+          <button type="button" className="inline-flex min-h-10 items-center gap-2 rounded-full border border-emerald-900/15 px-3.5 text-sm font-semibold hover:bg-emerald-50"
+            lang={chinese ? "en" : "zh-CN"} onClick={() => setLanguage(chinese ? "en" : "zh-CN")}>
+            <Globe2 size={16} aria-hidden />{chinese ? "English" : "简体中文"}
+          </button>
+        </header>
+        <div className="relative mt-4 h-32 overflow-hidden rounded-2xl bg-[#d9f1d7] md:hidden">
+          <img src={import.meta.env.BASE_URL + "trail.webp"} alt="" className="h-full w-full object-cover object-[center_58%]" />
+        </div>
+        <div className="mx-auto my-auto w-full max-w-[408px] py-8 md:pb-16">
+          {children}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function FormError({ message }) {
+  if (!message) return null;
+  return (
+    <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      <span>{message}</span>
+    </div>
+  );
+}
+
+function RecoveryRequest({ email, setEmail, onBack }) {
+  const { t } = useLanguage();
+  const [status, setStatus] = useState("idle");
+  const [error, setError] = useState("");
+  const busy = status === "pending";
+  async function request(event) {
+    event.preventDefault();
+    if (busy || !email.trim()) return;
+    setStatus("pending");
+    setError("");
+    try {
+      await base44.auth.requestPasswordReset(email);
+      setStatus("sent");
+    } catch (err) {
+      setStatus("idle");
+      setError(isTooManyAttemptsError(err) ? "auth.tooManyAttempts" : "auth.sendResetFailed");
+    }
+  }
+  return (
+    <div className="space-y-5">
+      <h1 className="text-3xl font-extrabold tracking-tight">{t(status === "sent" ? "auth.sentTitle" : "auth.recoverTitle")}</h1>
+      {status === "sent" ? <p role="status" className="leading-relaxed text-slate-600">{t("auth.sentHint")}</p> : (
+        <form className="space-y-5" onSubmit={request}>
+          <p className="text-sm leading-relaxed text-slate-600">{t("auth.recoverIntro")}</p>
+          <label className="block text-sm font-bold">{t("auth.email")}
+            <input className={field} type="email" required autoFocus autoComplete="email" autoCapitalize="none"
+              name="email" disabled={busy} value={email} onChange={(event) => { setError(""); setEmail(event.target.value); }} />
+          </label>
+          <FormError message={error && t(error)} />
+          <button type="submit" className={action} disabled={busy}>{t(busy ? "auth.sendingReset" : "auth.sendReset")}</button>
+        </form>
+      )}
+      <button type="button" className="flex items-center gap-2 text-sm font-semibold hover:underline" onClick={onBack} disabled={busy}>
+        <ArrowLeft size={16} />{t("auth.backToSignIn")}
+      </button>
+    </div>
+  );
+}
+
+function NewPassword({ done, setDone }) {
+  const { t } = useLanguage();
+  const { user, logout, completeRecovery } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save(event) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const password = String(fields.get("password") || "");
+    if (password.length < MINIMUM_PASSWORD_LENGTH) return setError("auth.passwordTooShort");
+    if (password !== fields.get("confirmation")) return setError("auth.passwordsDoNotMatch");
+    setBusy(true);
+    setError("");
+    try {
+      await base44.auth.finishPasswordReset(user.id, password);
+      form.reset();
+      setDone(true);
+      completeRecovery();
+    } catch (err) {
+      setError(isTooManyAttemptsError(err) ? "auth.tooManyAttempts" : "auth.resetFailed");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (done) return (
+    <div className="space-y-6">
+      <h1 role="status" className="text-2xl font-extrabold">{t("auth.resetDone")}</h1>
+      <button type="button" className={action} onClick={() => setDone(false)}>{t("auth.continueApp")}</button>
+      <button type="button" className="w-full text-sm font-semibold hover:underline" onClick={logout}>{t("auth.signOut")}</button>
+    </div>
+  );
+  return (
+    <form className="space-y-5" onSubmit={save} onChange={() => setError("")}>
+      <h1 className="text-3xl font-extrabold tracking-tight">{t("auth.resetTitle")}</h1>
+      <p className="break-all text-sm text-slate-600">{user.email}</p>
+      <input type="email" name="username" value={user.email} autoComplete="username" hidden readOnly />
+      {[["password", "settings.newPassword"], ["confirmation", "auth.confirmPassword"]].map(([name, label]) => (
+        <label key={name} className="block text-sm font-bold">{t(label)}
+          <input name={name} className={field} required disabled={busy} autoComplete="new-password" type="password" minLength={MINIMUM_PASSWORD_LENGTH} />
+        </label>
+      ))}
+      <p className="text-sm text-slate-600">{t("auth.passwordRequirement", { count: MINIMUM_PASSWORD_LENGTH })}</p>
+      <FormError message={error && t(error)} />
+      <button className={action} disabled={busy} type="submit">{busy && <Loader2 className="animate-spin" size={16} />}{t("auth.resetAction")}</button>
+      <button className="w-full text-sm font-semibold hover:underline" type="button" disabled={busy} onClick={logout}>{t("auth.resetCancelled")}</button>
+    </form>
+  );
+}
+
+function AccountForm() {
+  const { t } = useLanguage();
+  const { signInWithGitHub, signInWithPassword, signUpWithPassword } = useAuth();
+  const [register, setRegister] = useState(false);
+  const [recover, setRecover] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [pending, setPending] = useState(null);
+  const [errorKey, setError] = useState(() => {
+    const error = consumeAuthRedirectError();
+    if (error?.code === "recovery_invalid") return "auth.recoveryInvalid";
+    if (error) return isOAuthRedirectError(error) ? "auth.githubSignInFailed" : "auth.signInFailed";
+    return "";
+  });
+  const busy = Boolean(pending);
+
+  useEffect(() => {
+    const restore = () => setPending((state) => state === "github" ? null : state);
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
+
+  if (recover) return <RecoveryRequest email={email} setEmail={setEmail} onBack={() => setRecover(false)} />;
+
+  function switchMode(next) {
+    if (next === register || busy) return;
+    setRegister(next);
+    setPassword("");
+    setConfirmation("");
+    setVisible(false);
+    setError("");
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!email.trim() || !password || busy) return;
+    if (register && password.length < MINIMUM_PASSWORD_LENGTH) return setError("auth.passwordTooShort");
+    if (register && password !== confirmation) return setError("auth.passwordsDoNotMatch");
+    setError("");
+    setPending("email");
+    try {
+      const authenticate = register ? signUpWithPassword : signInWithPassword;
+      await authenticate(email.trim().toLowerCase(), password);
+    } catch (error) {
+      if (isTooManyAttemptsError(error)) setError("auth.tooManyAttempts");
+      else if (error.code === "auth_timeout" || error.name === "AuthRetryableFetchError") setError("auth.network");
+      else if (error.code === "email_not_confirmed" || error.code === "signup_session_missing") setError("auth.confirmEmail");
+      else if (register && ["user_already_exists", "email_exists"].includes(error.code)) setError("auth.duplicate");
+      else if (register && isInvalidEmailError(error)) setError("auth.invalidEmail");
+      else if (register && isWeakPasswordError(error)) setError("auth.passwordTooShort");
+      else if (!register && isInvalidCredentialsError(error)) setError("auth.invalidCredentials");
+      else setError(register ? "auth.registrationFailed" : "auth.signInFailed");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function github() {
+    if (busy) return;
+    setPending("github");
+    setError("");
+    try {
+      await signInWithGitHub();
+    } catch {
+      setError("auth.githubSignInFailed");
+      setPending(null);
+    }
+  }
+
+  return (
+    <>
+      <h1 className="text-[32px] font-extrabold leading-tight tracking-tight sm:text-4xl">
+        {t(register ? "auth.signUpTitle" : "auth.signInTitle")}
+      </h1>
+      <p className="mt-2 text-sm leading-6 text-slate-600">{t(register ? "auth.signUpHint" : "auth.signInHint")}</p>
+      <div role="tablist" aria-label={t("auth.emailAccount")} className="my-6 grid grid-cols-2 rounded-xl bg-[#eaf1ec] p-1">
+        {[false, true].map((mode) => (
+          <button key={String(mode)} id={mode ? "sign-up" : "sign-in"} type="button" role="tab"
+            aria-selected={mode === register} aria-controls="credentials" tabIndex={mode === register ? 0 : -1}
+            disabled={busy} onClick={() => switchMode(mode)}
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === "End" || (event.key !== "Home" && !register);
+              switchMode(next);
+              document.getElementById(next ? "sign-up" : "sign-in")?.focus();
+            }}
+            className={`rounded-[9px] px-2 py-2.5 text-sm font-bold transition ${mode === register ? "bg-white text-[#104c3d] shadow-sm" : "text-[#50695e] hover:text-emerald-900"}`}>
+            {t(mode ? "auth.signUp" : "auth.signIn")}
+          </button>
+        ))}
+      </div>
+      <div id="credentials" role="tabpanel" aria-labelledby={register ? "sign-up" : "sign-in"}>
+        <form onSubmit={submit} aria-busy={busy} className="space-y-5 text-sm font-semibold" onChange={() => setError("")}>
+          <FormError message={errorKey && t(errorKey, { count: MINIMUM_PASSWORD_LENGTH })} />
+          <div>
+            <label htmlFor="auth-email">{t("auth.email")}</label>
+            <input id="auth-email" className={field} type="email" name="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
+              placeholder={t("auth.emailPlaceholder")} required disabled={busy} value={email} onChange={(event) => setEmail(event.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="auth-password">{t("auth.password")}</label>
+            <div className="relative">
+              <input id="auth-password" name="password" required disabled={busy} className={field + " pr-12"}
+                type={visible ? "text" : "password"} placeholder={t("auth.passwordPlaceholder")}
+                autoComplete={register ? "new-password" : "current-password"} minLength={register ? MINIMUM_PASSWORD_LENGTH : undefined}
+                value={password} onChange={(event) => setPassword(event.target.value)} />
+              <button type="button" className="absolute bottom-0 right-0 grid h-12 w-12 place-items-center rounded-xl text-slate-500 hover:text-emerald-800"
+                onClick={() => setVisible(!visible)} aria-label={t(visible ? "auth.hidePassword" : "auth.showPassword")}>
+                {visible ? <EyeOff size={19} /> : <Eye size={19} />}
+              </button>
+            </div>
+            {register && <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-slate-600">
+              {password.length >= MINIMUM_PASSWORD_LENGTH && <Check size={14} aria-hidden />}{t("auth.passwordRequirement", { count: MINIMUM_PASSWORD_LENGTH })}
+            </p>}
+          </div>
+          {register && (
+            <div>
+              <label htmlFor="auth-confirmation">{t("auth.confirmPassword")}</label>
+              <input id="auth-confirmation" name="password_confirmation" autoComplete="new-password" className={field}
+                type={visible ? "text" : "password"} placeholder={t("auth.confirmPasswordPlaceholder")} minLength={MINIMUM_PASSWORD_LENGTH}
+                required disabled={busy} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+            </div>
+          )}
+          <button type="submit" className={action} disabled={busy}>
+            {pending === "email" ? <><Loader2 className="animate-spin" size={18} />{t(register ? "auth.creatingAccount" : "auth.signingIn")}</>
+              : <>{t(register ? "auth.createAccount" : "auth.signIn")}<ArrowRight aria-hidden size={18} /></>}
+          </button>
+        </form>
+        {githubEnabled && (
+          <>
+            <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
+              <span className="h-px flex-1 bg-slate-200" />{t("auth.or")}<span className="h-px flex-1 bg-slate-200" />
+            </div>
+            <button type="button" onClick={github} disabled={busy}
+              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#cdd9d1] bg-white text-sm font-bold text-slate-800 hover:bg-slate-50">
+              {pending === "github" ? <><Loader2 size={18} className="animate-spin" />{t("auth.signingInWithGitHub")}</>
+                : <><Github size={19} aria-hidden />{t("auth.continueWithGitHub")}</>}
+            </button>
+          </>
+        )}
+        {!register && recoveryEnabled && (
+          <button type="button" disabled={busy} onClick={() => {
+            setError(""); setPassword(""); setVisible(false); setRecover(true);
+          }} className="mt-4 min-h-11 w-full text-center text-sm font-semibold text-emerald-900 hover:underline">
+            {t("auth.forgot")}
+          </button>
+        )}
+        {!register && !recoveryEnabled && (
+          <details className="mt-6 text-center text-sm text-[#346652]">
+            <summary className="inline-block cursor-pointer list-none font-semibold hover:underline">{t("auth.help")}</summary>
+            <p className="mt-2 text-left leading-6 text-slate-600">{t("auth.passwordRecoveryUnavailable")}</p>
+          </details>
+        )}
+      </div>
+    </>
+  );
+}
+
+function RoleSetup() {
+  const { user, logout, refreshUser } = useAuth();
+  const { t } = useLanguage();
+  const [step, setStep] = useState(null);
+  const [className, setClassName] = useState("");
+  const [code, setCode] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const teacher = step === "teacher";
+
+  async function finish(skip = false) {
+    if (saving || (teacher && !className.trim())) return;
+    if (!teacher && !skip && !/^[A-Z2-9]{6}$/.test(code)) return setError("auth.codeInvalid");
+    setSaving(true);
+    setError("");
+    try {
+      if (teacher) await base44.operations.createClassroom(className.trim());
+      else await base44.operations.joinClassroom(skip ? null : code);
+      if (!await refreshUser()) throw new Error("Profile unavailable");
+    } catch (failure) {
+      const invalid = failure.message?.includes("Class code not found");
+      setError(teacher ? "auth.createClassFailed" : invalid ? "auth.codeInvalid" : "auth.joinFailed");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <>
+      {step && <button type="button" disabled={saving} className="mb-6 inline-flex items-center gap-2 text-sm font-semibold"
+        onClick={() => { setError(""); setStep(null); }}><ArrowLeft size={16} />{t("common.back")}</button>}
+      <h1 className="text-3xl font-extrabold leading-tight tracking-tight">
+        {t(!step ? "auth.chooseRole" : teacher ? "auth.createClass" : "auth.joinClass")}
+      </h1>
+      <p className="mt-3 break-words text-sm text-slate-600">
+        {step ? t(teacher ? "auth.codeAfter" : "auth.joinClassDescription") : user.email}
+      </p>
+      {!step ? (
+        <div className="mt-8 space-y-4">
+          {[{ role: "student", Icon: GraduationCap }, { role: "teacher", Icon: Users }].map(({ role, Icon }) => (
+            <button type="button" key={role} onClick={() => setStep(role)} disabled={saving}
+              className="flex w-full items-center gap-3 rounded-2xl border border-emerald-900/20 bg-white p-4 text-left transition hover:border-emerald-700 hover:bg-emerald-50">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#e8f4e8]"><Icon size={24} /></span>
+              <span className="flex-1">
+                <span className="block font-bold">{t(`auth.${role}Choice`)}</span>
+                <span className="mt-1 block text-sm leading-5 text-slate-600">{t(`auth.${role}Description`)}</span>
+              </span>
+              <ChevronRight size={18} className="shrink-0" />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <form className="mt-7 space-y-5" onSubmit={(event) => { event.preventDefault(); void finish(); }}>
+          <label className="block text-sm font-bold" htmlFor="class-input">
+            {t(teacher ? "auth.className" : "auth.classCodeOptional")}
+            <input id="class-input" className={field} autoFocus autoComplete="off" maxLength={teacher ? 100 : 6}
+              value={teacher ? className : code} placeholder={t(teacher ? "auth.classNamePlaceholder" : "auth.codePlaceholder")}
+              disabled={saving} onChange={(event) => {
+                if (teacher) setClassName(event.target.value);
+                else setCode(event.target.value.trim().toUpperCase());
+                setError("");
+              }} />
+          </label>
+          <FormError message={error && t(error)} />
+          <button type="submit" disabled={saving || !(teacher ? className.trim() : code)} className={action}>
+            {saving && <Loader2 size={16} className="animate-spin" />}
+            {t(teacher ? "auth.createClassContinue" : "auth.joinContinue")}
+          </button>
+          {!teacher && <button type="button" disabled={saving} onClick={() => finish(true)}
+            className="w-full py-2 text-sm font-semibold hover:underline">{t("auth.skipClass")}</button>}
+        </form>
+      )}
+      <button type="button" className="mx-auto mt-8 flex items-center gap-2 p-2 text-sm text-slate-600 hover:text-red-700"
+        disabled={saving} onClick={() => void logout()}><LogOut size={16} />{t("auth.signOut")}</button>
+    </>
+  );
 }
 
 export default function AuthGuard({ children }) {
-  const { t } = useLanguage();
-  const [status, setStatus] = useState("checking"); // checking | authed | guest | role | teacher_setup | student_code
-  const [saving, setSaving] = useState(false);
-  const [className, setClassName] = useState("");
-  const [codeInput, setCodeInput] = useState("");
-  const [codeError, setCodeError] = useState("");
-  const [setupError, setSetupError] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [generatedCode, setGeneratedCode] = useState(generateClassCode());
-  const [authMode, setAuthMode] = useState("signIn");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [passwordConfirmation, setPasswordConfirmation] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [signInError, setSignInError] = useState("");
-  const [githubSignInPending, setGitHubSignInPending] = useState(false);
-  const [redirectError, setRedirectError] = useState(() => consumeAuthRedirectError());
-  const {
-    user,
-    isAuthenticated,
-    isLoadingAuth,
-    signInWithGitHub,
-    signInWithPassword,
-    signUpWithPassword,
-    refreshUser,
-  } = useAuth();
-
-  useEffect(() => {
-    if (isLoadingAuth) {
-      setStatus("checking");
-    } else if (!isAuthenticated || !user) {
-      setStatus("guest");
-    } else if (!user.app_role && user.role !== "admin") {
-      setStatus("role");
-    } else {
-      setStatus("authed");
-    }
-  }, [isAuthenticated, isLoadingAuth, user]);
-
-  const handleSelectRole = async (role) => {
-    if (role === "teacher") {
-      setStatus("teacher_setup");
-    } else {
-      setStatus("student_code");
-    }
-  };
-
-  const handleTeacherSetup = async () => {
-    if (!className.trim()) return;
-    setSaving(true);
-    setSetupError("");
-    try {
-      const classroom = await base44.operations.createClassroom(
-        className.trim(),
-        generatedCode,
-      );
-      setGeneratedCode(classroom.class_code);
-      const refreshedUser = await refreshUser();
-      if (!refreshedUser) throw new Error("Account refresh failed after creating the class.");
-      setStatus("authed");
-    } catch (error) {
-      console.error("Failed to create teacher account:", error);
-      setSetupError(error.message || t("auth.createClassFailed"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleStudentJoin = async (skip = false) => {
-    setSaving(true);
-    setCodeError("");
-
-    try {
-      const code = !skip && codeInput.trim() ? codeInput.trim().toUpperCase() : null;
-      await base44.operations.joinClassroom(code);
-      const refreshedUser = await refreshUser();
-      if (!refreshedUser) throw new Error("Account refresh failed after joining the class.");
-      setStatus("authed");
-    } catch (error) {
-      console.error("Failed to finish student setup:", error);
-      setCodeError(error.message || t("auth.joinFailed"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handlePasswordAuth = async (event) => {
-    event?.preventDefault();
-    if (!email.trim() || !password || saving || githubSignInPending) return;
-
-    setSignInError("");
-    setRedirectError(null);
-
-    if (password.length < MINIMUM_PASSWORD_LENGTH) {
-      setSignInError(t("auth.passwordTooShort", { count: MINIMUM_PASSWORD_LENGTH }));
-      return;
-    }
-    if (authMode === "signUp" && password !== passwordConfirmation) {
-      setSignInError(t("auth.passwordsDoNotMatch"));
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const normalizedEmail = email.trim().toLowerCase();
-      if (authMode === "signUp") {
-        await signUpWithPassword(normalizedEmail, password);
-      } else {
-        await signInWithPassword(normalizedEmail, password);
-      }
-      setEmail(normalizedEmail);
-    } catch (error) {
-      console.error(`Failed to ${authMode === "signUp" ? "register" : "sign in"} with password:`, error);
-      if (isTooManyAttemptsError(error)) {
-        setSignInError(t("auth.tooManyAttempts"));
-      } else if (authMode === "signUp" && isInvalidEmailError(error)) {
-        setSignInError(t("auth.invalidEmail"));
-      } else if (authMode === "signUp" && isWeakPasswordError(error)) {
-        setSignInError(t("auth.passwordTooShort", { count: MINIMUM_PASSWORD_LENGTH }));
-      } else if (authMode === "signIn" && isInvalidCredentialsError(error)) {
-        setSignInError(t("auth.invalidCredentials"));
-      } else {
-        setSignInError(t(authMode === "signUp" ? "auth.registrationFailed" : "auth.signInFailed"));
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleGitHubSignIn = async () => {
-    if (saving || githubSignInPending) return;
-
-    setGitHubSignInPending(true);
-    setSignInError("");
-    setRedirectError(null);
-    try {
-      await signInWithGitHub();
-    } catch (error) {
-      console.error("Failed to start GitHub sign-in:", error);
-      setSignInError(t("auth.githubSignInFailed"));
-      setGitHubSignInPending(false);
-    }
-  };
-
-  const copyCode = () => {
-    navigator.clipboard.writeText(generatedCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  if (status === "checking") {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <Loader2 className="w-7 h-7 animate-spin text-slate-400" />
-      </div>
-    );
-  }
-
-  if (status === "guest") {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-xl p-8 sm:p-10 max-w-md w-full text-center">
-          <div className="w-14 h-14 bg-gradient-to-br from-amber-400 to-orange-500 rounded-2xl flex items-center justify-center mx-auto mb-6 shadow-md">
-            <BookOpen className="w-7 h-7 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-800 mb-1">Pathfinder</h1>
-          <p className="text-slate-500 text-sm mb-3">{t("auth.tagline")}</p>
-          <div className="flex flex-col gap-2 mb-6 text-left text-xs bg-slate-50 rounded-xl p-4 border border-slate-100">
-            <p className="font-semibold text-slate-600 mb-1">{t("auth.twoWays")}</p>
-            <div className="flex items-start gap-2">
-              <GraduationCap className="w-4 h-4 text-violet-500 mt-0.5 flex-shrink-0" />
-              <p className="text-slate-500"><strong className="text-slate-700">{t("auth.student")}</strong> — {t("auth.studentDescription")}</p>
-            </div>
-            <div className="flex items-start gap-2 mt-1">
-              <Users className="w-4 h-4 text-blue-500 mt-0.5 flex-shrink-0" />
-              <p className="text-slate-500"><strong className="text-slate-700">{t("auth.teacher")}</strong> — {t("auth.teacherDescription")}</p>
-            </div>
-          </div>
-          {(signInError || redirectError) && (
-            <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-left text-xs text-red-700">
-              <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-              <span>
-                {signInError || t(
-                  isOAuthRedirectError(redirectError)
-                    ? "auth.githubSignInFailed"
-                    : "auth.signInFailed",
-                )}
-              </span>
-            </div>
-          )}
-          <Button
-            type="button"
-            onClick={() => void handleGitHubSignIn()}
-            disabled={saving || githubSignInPending}
-            variant="outline"
-            className="mb-4 h-11 w-full border-slate-300 bg-white font-semibold text-slate-800 hover:bg-slate-50"
-          >
-            {githubSignInPending
-              ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("auth.signingInWithGitHub")}</>
-              : <><Github className="mr-2 h-4 w-4" />{t("auth.continueWithGitHub")}</>}
-          </Button>
-          <div className="mb-4 flex items-center gap-3 text-xs text-slate-400">
-            <span className="h-px flex-1 bg-slate-200" />
-            <span>{t("auth.orUseEmail")}</span>
-            <span className="h-px flex-1 bg-slate-200" />
-          </div>
-          <div className="mb-4 grid grid-cols-2 rounded-xl bg-slate-100 p-1" role="tablist" aria-label={t("auth.emailAccount")}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === "signIn"}
-              onClick={() => {
-                setAuthMode("signIn");
-                setPassword("");
-                setPasswordConfirmation("");
-                setSignInError("");
-                setRedirectError(null);
-              }}
-              disabled={saving || githubSignInPending}
-              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
-                authMode === "signIn"
-                  ? "bg-white text-slate-800 shadow-sm"
-                  : "text-slate-500 hover:text-slate-700"
-              }`}
-            >
-              {t("auth.signIn")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={authMode === "signUp"}
-              onClick={() => {
-                setAuthMode("signUp");
-                setPassword("");
-                setPasswordConfirmation("");
-                setSignInError("");
-                setRedirectError(null);
-              }}
-              disabled={saving || githubSignInPending}
-              className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
-                authMode === "signUp"
-                  ? "bg-white text-slate-800 shadow-sm"
-                  : "text-slate-500 hover:text-slate-700"
-              }`}
-            >
-              {t("auth.signUp")}
-            </button>
-          </div>
-          <form className="space-y-3 text-left" onSubmit={handlePasswordAuth}>
-            <div>
-              <label htmlFor="auth-email" className="mb-1.5 block text-sm font-semibold text-slate-600">
-                {t("auth.email")}
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
-                <input
-                  id="auth-email"
-                  type="email"
-                  value={email}
-                  onChange={(event) => {
-                    setEmail(event.target.value);
-                    setSignInError("");
-                  }}
-                  placeholder={t("auth.emailPlaceholder")}
-                  className="flex h-11 w-full rounded-md border border-slate-200 bg-white px-3 py-2 pl-10 text-sm ring-offset-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  autoComplete="email"
-                  disabled={saving || githubSignInPending}
-                  required
-                />
-              </div>
-            </div>
-            <div>
-              <label htmlFor="auth-password" className="mb-1.5 block text-sm font-semibold text-slate-600">
-                {t("auth.password")}
-              </label>
-              <div className="relative">
-                <LockKeyhole className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
-                <input
-                  id="auth-password"
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(event) => {
-                    setPassword(event.target.value);
-                    setSignInError("");
-                  }}
-                  placeholder={t("auth.passwordPlaceholder")}
-                  className="flex h-11 w-full rounded-md border border-slate-200 bg-white px-10 py-2 text-sm ring-offset-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                  autoComplete={authMode === "signUp" ? "new-password" : "current-password"}
-                  minLength={MINIMUM_PASSWORD_LENGTH}
-                  disabled={saving || githubSignInPending}
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((visible) => !visible)}
-                  disabled={saving || githubSignInPending}
-                  className="absolute right-3 top-3 text-slate-400 transition hover:text-slate-600"
-                  aria-label={t(showPassword ? "auth.hidePassword" : "auth.showPassword")}
-                >
-                  {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-                </button>
-              </div>
-            </div>
-            {authMode === "signUp" && (
-              <div>
-                <label htmlFor="auth-password-confirmation" className="mb-1.5 block text-sm font-semibold text-slate-600">
-                  {t("auth.confirmPassword")}
-                </label>
-                <div className="relative">
-                  <LockKeyhole className="absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
-                  <input
-                    id="auth-password-confirmation"
-                    type={showPassword ? "text" : "password"}
-                    value={passwordConfirmation}
-                    onChange={(event) => {
-                      setPasswordConfirmation(event.target.value);
-                      setSignInError("");
-                    }}
-                    placeholder={t("auth.confirmPasswordPlaceholder")}
-                    className="flex h-11 w-full rounded-md border border-slate-200 bg-white px-3 py-2 pl-10 text-sm ring-offset-white placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                    autoComplete="new-password"
-                    minLength={MINIMUM_PASSWORD_LENGTH}
-                    disabled={saving || githubSignInPending}
-                    required
-                  />
-                </div>
-                <p className="mt-1.5 text-xs text-slate-400">
-                  {t("auth.passwordRequirement", { count: MINIMUM_PASSWORD_LENGTH })}
-                </p>
-              </div>
-            )}
-            <button
-              type="submit"
-              disabled={!email.trim() || !password || (authMode === "signUp" && !passwordConfirmation) || saving || githubSignInPending}
-              className="inline-flex h-11 w-full items-center justify-center rounded-md bg-slate-800 px-4 py-2 text-sm font-semibold text-white ring-offset-white transition-colors hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
-            >
-              {saving
-                ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t(authMode === "signUp" ? "auth.creatingAccount" : "auth.signingIn")}</>
-                : t(authMode === "signUp" ? "auth.createAccount" : "auth.signIn")}
-            </button>
-            <p className="text-center text-xs leading-relaxed text-slate-400">
-              {t("auth.passwordRecoveryUnavailable")}
-            </p>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
-  if (status === "role") {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-xl p-8 max-w-sm w-full">
-          <div className="text-center mb-8">
-            <div className="w-12 h-12 bg-gradient-to-br from-amber-400 to-orange-500 rounded-xl flex items-center justify-center mx-auto mb-4 shadow-md">
-              <BookOpen className="w-6 h-6 text-white" />
-            </div>
-            <h2 className="text-xl font-bold text-slate-800">{t("auth.welcome", { name: user?.full_name || user?.email })}</h2>
-            <p className="text-slate-500 text-sm mt-1">{t("auth.chooseRole")}</p>
-          </div>
-          <div className="space-y-3">
-            <button onClick={() => handleSelectRole("student")} disabled={saving}
-              className="w-full text-left p-4 border-2 border-slate-100 hover:border-violet-300 hover:bg-violet-50 rounded-xl transition-all group">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-violet-100 group-hover:bg-violet-200 rounded-xl flex items-center justify-center flex-shrink-0 transition-colors">
-                  <GraduationCap className="w-5 h-5 text-violet-600" />
-                </div>
-                <div>
-                  <p className="font-bold text-slate-800">{t("auth.studentChoice")}</p>
-                  <p className="text-xs text-slate-500 mt-0.5">{t("auth.studentDescription")}</p>
-                </div>
-              </div>
-            </button>
-            <button onClick={() => handleSelectRole("teacher")} disabled={saving}
-              className="w-full text-left p-4 border-2 border-slate-100 hover:border-blue-300 hover:bg-blue-50 rounded-xl transition-all group">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-blue-100 group-hover:bg-blue-200 rounded-xl flex items-center justify-center flex-shrink-0 transition-colors">
-                  <Users className="w-5 h-5 text-blue-600" />
-                </div>
-                <div>
-                  <p className="font-bold text-slate-800">{t("auth.teacherChoice")}</p>
-                  <p className="text-xs text-slate-500 mt-0.5">{t("auth.teacherDescription")}</p>
-                </div>
-              </div>
-            </button>
-          </div>
-          {saving && (
-            <div className="mt-4 flex items-center justify-center gap-2 text-slate-400 text-sm">
-              <Loader2 className="w-4 h-4 animate-spin" /> {t("auth.settingUp")}
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  if (status === "teacher_setup") {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-xl p-8 max-w-sm w-full">
-          <div className="text-center mb-6">
-            <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center mx-auto mb-3">
-              <Users className="w-6 h-6 text-blue-600" />
-            </div>
-            <h2 className="text-xl font-bold text-slate-800">{t("auth.createClass")}</h2>
-            <p className="text-slate-500 text-sm mt-1">{t("auth.createClassDescription")}</p>
-          </div>
-
-          <div className="space-y-4">
-            <div>
-              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">{t("auth.className")}</label>
-              <Input
-                value={className}
-                onChange={e => setClassName(e.target.value)}
-                placeholder={t("auth.classNamePlaceholder")}
-                className="h-11"
-              />
-            </div>
-
-            <div>
-              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">{t("auth.classCode")}</label>
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-4">
-                <Hash className="w-5 h-5 text-blue-500 flex-shrink-0" />
-                <span className="font-mono text-2xl font-bold text-slate-800 tracking-widest flex-1">{generatedCode}</span>
-                <button onClick={copyCode} className="text-slate-400 hover:text-slate-700 transition-colors">
-                  {copied ? <CheckCircle className="w-5 h-5 text-emerald-500" /> : <Copy className="w-5 h-5" />}
-                </button>
-              </div>
-              <p className="text-xs text-slate-400 mt-1.5">{t("auth.shareCode")}</p>
-            </div>
-            {setupError && <p className="text-xs text-red-500">{setupError}</p>}
-
-            <Button
-              onClick={handleTeacherSetup}
-              disabled={!className.trim() || saving}
-              className="w-full bg-blue-600 hover:bg-blue-700 h-11 font-semibold"
-            >
-              {saving ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />{t("auth.creatingClass")}</> : t("auth.createClassContinue")}
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (status === "student_code") {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl shadow-xl p-8 max-w-sm w-full">
-          <div className="text-center mb-6">
-            <div className="w-12 h-12 bg-violet-100 rounded-xl flex items-center justify-center mx-auto mb-3">
-              <GraduationCap className="w-6 h-6 text-violet-600" />
-            </div>
-            <h2 className="text-xl font-bold text-slate-800">{t("auth.joinClass")}</h2>
-            <p className="text-slate-500 text-sm mt-1">{t("auth.joinClassDescription")}</p>
-          </div>
-
-          <div className="space-y-4">
-            <div>
-              <label className="text-sm font-semibold text-slate-600 mb-1.5 block">{t("auth.classCodeOptional")}</label>
-              <Input
-                value={codeInput}
-                onChange={e => { setCodeInput(e.target.value.toUpperCase()); setCodeError(""); }}
-                placeholder={t("auth.codePlaceholder")}
-                className="h-11 font-mono text-center text-xl tracking-widest uppercase"
-                maxLength={6}
-              />
-              {codeError && <p className="text-xs text-red-500 mt-1.5">{codeError}</p>}
-              <p className="text-xs text-slate-400 mt-1.5">{t("auth.codeOptionalHint")}</p>
-            </div>
-
-            <Button
-              onClick={() => handleStudentJoin(false)}
-              disabled={saving || !codeInput.trim()}
-              className="w-full bg-violet-600 hover:bg-violet-700 h-11 font-semibold"
-            >
-              {saving ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />{t("auth.joining")}</> : t("auth.joinContinue")}
-            </Button>
-
-            <button
-              onClick={() => handleStudentJoin(true)}
-              disabled={saving}
-              className="w-full text-sm text-slate-400 hover:text-slate-600 transition-colors py-1"
-            >
-              {t("auth.skipClass")}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
+  const [passwordSaved, setPasswordSaved] = useState(false);
+  const { user, isAuthenticated, isLoadingAuth, recovering } = useAuth();
+  if (isLoadingAuth) return <div role="status" className="grid min-h-screen place-items-center"><Loader2 className="animate-spin" /></div>;
+  if (!isAuthenticated || !user) return <AuthShell><AccountForm /></AuthShell>;
+  if (recovering || passwordSaved) return <AuthShell><NewPassword key={user.id} done={passwordSaved} setDone={setPasswordSaved} /></AuthShell>;
+  if (!user.app_role && user.role !== "admin") return <AuthShell><RoleSetup key={user.id} /></AuthShell>;
   return children;
 }

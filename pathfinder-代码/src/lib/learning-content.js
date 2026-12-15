@@ -111,3 +111,24 @@ export function resolveVerifiedContent(generatedContent, verification) {
   }
   throw new Error("The AI verifier did not return the corrected lesson content.");
 }
+
+export function lessonQuestions(content = "", reviewOnly = false) {
+  function questions(start, end, count) {
+    const section = sectionBetween(content, start, end).replace(/\n\s*#{1,6}[^\n]*$/, "");
+    const matches = [...section.matchAll(/^\s*(?:[-*]\s*)?(?:\*\*)?(\d{1,2})[.)](?:\*\*)?\s+/gm)];
+    const prompts = Array(count).fill("");
+    matches.forEach((match, index) => {
+      const number = Number(match[1]);
+      if (number > 0 && number <= count) {
+        prompts[number - 1] = section.slice(match.index + match[0].length, matches[index + 1]?.index).trim();
+      }
+    });
+    return prompts;
+  }
+  return reviewOnly
+    ? { basic: questions("Lightweight Insulated Practice Questions", "Answer Submission", 10), advanced: [] }
+    : {
+      basic: questions("Basic Minimum Questions", "Advanced Sprint Questions", 10),
+      advanced: questions("Advanced Sprint Questions", "Answer Submission Format", 5),
+    };
+}

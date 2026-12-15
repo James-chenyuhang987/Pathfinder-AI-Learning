@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from "react";
-import { base44 } from "@/api/base44Client";
+import React, { useState } from "react";
+import { useLearningGuide } from "@/hooks/use-learning-guide";
 import { Button } from "@/components/ui/button";
 import { MessageCircle, X, Maximize2, Send, Loader2, Sparkles, RotateCcw } from "lucide-react";
 import MarkdownContent from "@/components/ui/markdown-content";
@@ -12,7 +12,7 @@ function MessageBubble({ message }) {
     <div className={`flex gap-2 ${isUser ? "justify-end" : "justify-start"}`}>
       {!isUser && (
         <div className="w-6 h-6 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0 mt-1">
-          <Sparkles className="w-3 h-3 text-violet-600" />
+          <Sparkles className="w-3 h-3 text-emerald-800" />
         </div>
       )}
       <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-relaxed ${
@@ -45,171 +45,20 @@ function MessageBubble({ message }) {
 }
 
 export default function SocraticChatPanel({ activePlan }) {
-  const { language, t } = useLanguage();
+  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
-  const [conversation, setConversation] = useState(null);
-  const [messages, setMessages] = useState([]);
-  const [input, setInput] = useState("");
-  const [sending, setSending] = useState(false);
-  const [initializing, setInitializing] = useState(false);
-  const [error, setError] = useState("");
-  const messagesEndRef = useRef(null);
-  const inputRef = useRef(null);
-  const unsubscribeRef = useRef(null);
-  const initializingRef = useRef(false);
-  const preserveStartErrorRef = useRef(false);
-  const mountedRef = useRef(true);
-  const conversationEpochRef = useRef(0);
-
-  useEffect(() => {
-    if (messages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [messages]);
-
-  useEffect(() => {
-    if (open && !conversation) {
-      startConversation();
-    } else if (open && conversation && !unsubscribeRef.current) {
-      try {
-        unsubscribeRef.current = base44.agents.subscribeToConversation(conversation.id, (data) => {
-          setMessages((data?.messages || []).filter(
-            (message) => message.role !== "user" || !message.content?.startsWith("Context:"),
-          ));
-        });
-      } catch (subscriptionError) {
-        console.warn("Subscription failed:", subscriptionError);
-        setError(t("chat.liveUnavailable"));
-      }
-    }
-  }, [open, conversation]);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      conversationEpochRef.current += 1;
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
-    };
-  }, []);
-
-  const startConversation = async () => {
-    if (initializingRef.current) return;
-    initializingRef.current = true;
-    const epoch = ++conversationEpochRef.current;
-    setInitializing(true);
-    if (!preserveStartErrorRef.current) setError("");
-    preserveStartErrorRef.current = false;
-    unsubscribeRef.current?.();
-    unsubscribeRef.current = null;
-    try {
-      const conv = await base44.agents.createConversation({
-        agent_name: "learning_guide",
-        metadata: {
-          name: `Socratic Guide — ${activePlan?.program_name || "Learning"}`,
-          plan_id: activePlan?.id,
-        }
-      });
-      if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
-      setConversation(conv);
-      try {
-        unsubscribeRef.current = base44.agents.subscribeToConversation(conv.id, (data) => {
-          if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
-          setMessages((data?.messages || []).filter(
-            (message) => message.role !== "user" || !message.content?.startsWith("Context:"),
-          ));
-        });
-      } catch (subscriptionError) {
-        console.warn("Subscription failed:", subscriptionError);
-        setError(t("chat.liveUnavailable"));
-      }
-
-      // Send context-priming first message
-      const contextMsg = activePlan
-        ? `Context: The user is studying "${activePlan.program_name}". Their current foundation: "${activePlan.current_foundation}". They are on Day ${activePlan.current_day} of a ${activePlan.total_duration} plan. Their minimum goal: "${activePlan.minimum_goal}". Greet the user warmly, briefly explain your Socratic co-evolution approach (that you'll grow together with them), then ask what specific concept or difficulty they'd like to explore today.`
-        : `Greet the user warmly. Briefly explain your Socratic co-evolution approach, then ask what subject or difficulty they'd like to explore.`;
-
-      await base44.agents.addMessage(conv, {
-        role: "user",
-        content: language === "zh-CN"
-          ? `${contextMsg} Respond in Simplified Chinese unless the user asks for another language.`
-          : contextMsg,
-      });
-    } catch (e) {
-      if (!mountedRef.current || epoch !== conversationEpochRef.current) return;
-      console.warn("Failed to start conversation, resetting:", e);
-      setConversation(null);
-      setMessages([]);
-      setError(t("chat.startFailed"));
-    } finally {
-      initializingRef.current = false;
-      if (mountedRef.current) setInitializing(false);
-    }
-  };
-
-  const sendMessage = async () => {
-    if (!input.trim() || sending || !conversation) return;
-    const text = input.trim();
-    setInput("");
-    setSending(true);
-    try {
-      await base44.agents.addMessage(conversation, {
-        role: "user",
-        content: text,
-      });
-    } catch (e) {
-      if (!mountedRef.current) return;
-      console.warn("Conversation stale, reinitializing:", e);
-      setInput(text);
-      setError(t("chat.messageFailed"));
-      conversationEpochRef.current += 1;
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
-      preserveStartErrorRef.current = true;
-      setConversation(null);
-      setMessages([]);
-    } finally {
-      if (mountedRef.current) setSending(false);
-    }
-    if (mountedRef.current) {
-      setTimeout(() => inputRef.current?.focus(), 100);
-    }
-  };
-
-  const resetChat = async () => {
-    conversationEpochRef.current += 1;
-    unsubscribeRef.current?.();
-    unsubscribeRef.current = null;
-    setConversation(null);
-    setMessages([]);
-    setError("");
-    preserveStartErrorRef.current = false;
-    setOpen(false);
-    setTimeout(() => setOpen(true), 100);
-  };
-
-  const closeChat = () => {
-    conversationEpochRef.current += 1;
-    unsubscribeRef.current?.();
-    unsubscribeRef.current = null;
-    setOpen(false);
-  };
-
-  const handleKey = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
-    }
-  };
-
+  const {
+    conversation, messages, input, setInput, sending, initializing, error,
+    messagesEndRef, inputRef, handleKey, sendMessage, resetChat,
+  } = useLearningGuide(activePlan, open);
+  const closeChat = () => setOpen(false);
   return (
     <>
       {/* Floating button */}
       {!open && (
         <button
-          onClick={() => setOpen(true)}
-          className="fixed bottom-6 right-6 z-50 w-14 h-14 bg-violet-600 hover:bg-violet-700 text-white rounded-full shadow-lg flex items-center justify-center transition-all hover:scale-105"
+          aria-label={t("chat.shortGuide")} onClick={() => setOpen(true)}
+          className="fixed bottom-4 right-4 z-30 w-14 h-14 bg-emerald-800 hover:bg-emerald-900 text-white rounded-full shadow-lg flex items-center justify-center transition-all hover:scale-105"
         >
           <MessageCircle className="w-6 h-6" />
         </button>
@@ -217,9 +66,9 @@ export default function SocraticChatPanel({ activePlan }) {
 
       {/* Chat panel */}
       {open && (
-        <div className="fixed bottom-6 right-6 z-50 w-[360px] md:w-[420px] h-[580px] bg-white rounded-2xl shadow-2xl border border-slate-100 flex flex-col overflow-hidden">
+        <div role="dialog" aria-label={t("chat.shortGuide")} className="fixed bottom-3 right-3 z-50 w-[min(420px,calc(100vw-24px))] h-[min(580px,calc(100dvh-24px))] bg-white rounded-2xl shadow-2xl border border-slate-100 flex flex-col overflow-hidden">
           {/* Header */}
-          <div className="bg-gradient-to-r from-violet-600 to-violet-700 px-4 py-3 flex items-center justify-between flex-shrink-0">
+          <div className="bg-gradient-to-r from-emerald-800 to-emerald-900 px-4 py-3 flex items-center justify-between flex-shrink-0">
             <div className="flex items-center gap-2.5">
               <div className="w-7 h-7 bg-white/20 rounded-full flex items-center justify-center">
                 <Sparkles className="w-3.5 h-3.5 text-white" />
@@ -231,7 +80,7 @@ export default function SocraticChatPanel({ activePlan }) {
             </div>
             <div className="flex items-center gap-1">
               <button
-                onClick={resetChat}
+                disabled={initializing || sending} onClick={resetChat}
                 className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
                 title={t("chat.newConversation")}
               >
@@ -245,7 +94,7 @@ export default function SocraticChatPanel({ activePlan }) {
                 <Maximize2 className="w-3.5 h-3.5 text-white" />
               </button>
               <button
-                onClick={closeChat}
+                aria-label={t("common.dismiss")} onClick={closeChat}
                 className="p-1.5 hover:bg-white/20 rounded-lg transition-colors"
               >
                 <X className="w-3.5 h-3.5 text-white" />
@@ -277,7 +126,7 @@ export default function SocraticChatPanel({ activePlan }) {
             {sending && (
               <div className="flex gap-2 justify-start">
                 <div className="w-6 h-6 rounded-full bg-violet-100 flex items-center justify-center flex-shrink-0 mt-1">
-                  <Sparkles className="w-3 h-3 text-violet-600" />
+                  <Sparkles className="w-3 h-3 text-emerald-800" />
                 </div>
                 <div className="bg-white border border-slate-100 rounded-2xl rounded-bl-sm px-3 py-2 shadow-sm">
                   <div className="flex gap-1 items-center h-4">
@@ -295,20 +144,21 @@ export default function SocraticChatPanel({ activePlan }) {
           <div className="p-3 border-t border-slate-100 bg-white flex-shrink-0">
             <div className="flex gap-2 items-end">
               <textarea
-                ref={inputRef}
+                aria-label={t("chat.placeholder")} ref={inputRef}
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={handleKey}
                 placeholder={t("chat.placeholder")}
                 rows={1}
-                className="flex-1 resize-none text-sm border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-300 max-h-24 overflow-y-auto"
+                className="min-w-0 flex-1 resize-none text-sm border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-violet-300 max-h-24 overflow-y-auto"
                 style={{ minHeight: '38px' }}
-                disabled={initializing}
+                disabled={!conversation || initializing || sending}
               />
               <Button
                 onClick={sendMessage}
-                disabled={!input.trim() || sending || initializing}
-                className="bg-violet-600 hover:bg-violet-700 text-white h-9 w-9 p-0 rounded-xl flex-shrink-0"
+                aria-label={t("messages.startChat")}
+                disabled={!conversation || !input.trim() || sending || initializing}
+                className="bg-emerald-800 hover:bg-emerald-900 text-white h-9 w-9 p-0 rounded-xl flex-shrink-0"
               >
                 <Send className="w-4 h-4" />
               </Button>

@@ -5,6 +5,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BookOpen, Target, Shield, Clock, Calendar, ChevronRight, Zap } from "lucide-react";
+import PlacementQuiz from "./PlacementQuiz";
+import { supportsPlacement } from "@/lib/placement";
 import { isSetupFieldValid } from "@/lib/learning-plan-setup";
 import { useLanguage } from "@/lib/LanguageContext";
 
@@ -72,7 +74,7 @@ export function createDefaultSetupForm() {
     program_name: "",
     current_foundation: "",
     total_duration: "",
-    start_date: new Date().toISOString().split('T')[0],
+    start_date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10),
     minimum_goal: "",
     sprint_goal: "",
     conflict_avoidance_start: "",
@@ -90,6 +92,7 @@ export default function SetupForm({
   onDraftChange,
 }) {
   const { t } = useLanguage();
+  const [takingQuiz, setTakingQuiz] = useState(false);
   const [step, setStep] = useState(() => (
     Math.max(0, Math.min(FIELD_CONFIG.length, Number(initialStep) || 0))
   ));
@@ -97,9 +100,7 @@ export default function SetupForm({
     ...createDefaultSetupForm(),
     ...(initialForm || {}),
   }));
-  const changedFieldsRef = React.useRef(new Set());
   const touchedFieldsRef = React.useRef(new Set());
-  const stepChangedRef = React.useRef(false);
   const stepTouchedRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -118,29 +119,29 @@ export default function SetupForm({
     }
   }, [initialForm, initialStep]);
 
-  React.useEffect(() => {
-    if (!changedFieldsRef.current.size && !stepChangedRef.current) return;
-    const changedFields = [...changedFieldsRef.current];
-    const stepChanged = stepChangedRef.current;
-    changedFieldsRef.current.clear();
-    stepChangedRef.current = false;
-    onDraftChange?.({ form, step, changedFields, stepChanged });
-  }, [form, onDraftChange, step]);
-
   const handleChange = (key, value) => {
-    changedFieldsRef.current.add(key);
-    touchedFieldsRef.current.add(key);
-    setForm(prev => ({ ...prev, [key]: value }));
+    const next = { ...form, [key]: value };
+    const changedFields = [key];
+    if (key === "program_name" && form.placement_answers && !supportsPlacement(value)) {
+      next.placement_answers = null;
+      changedFields.push("placement_answers");
+    }
+    changedFields.forEach((field) => touchedFieldsRef.current.add(field));
+    setForm(next);
+    onDraftChange?.({ form: next, step, changedFields, stepChanged: false });
   };
 
   const handleStepChange = (nextStep) => {
-    stepChangedRef.current = true;
+    setTakingQuiz(false);
     stepTouchedRef.current = true;
-    setStep(Math.max(0, Math.min(FIELD_CONFIG.length, nextStep)));
+    const next = Math.max(0, Math.min(FIELD_CONFIG.length, nextStep));
+    setStep(next);
+    onDraftChange?.({ form, step: next, changedFields: [], stepChanged: true });
   };
 
   const isStepValid = () => {
     if (step < FIELD_CONFIG.length) {
+      if (step === 1 && takingQuiz && supportsPlacement(form.program_name)) return false;
       const field = FIELD_CONFIG[step];
       return isSetupFieldValid(form, field.key);
     }
@@ -154,10 +155,11 @@ export default function SetupForm({
   };
 
   const renderField = (config) => {
-    const Icon = config.icon;
+    const inputProps = { id: "plan-" + config.key, name: config.key, required: true };
     if (config.type === "textarea") {
       return (
         <Textarea
+          {...inputProps}
           value={form[config.key] || ""}
           onChange={(e) => handleChange(config.key, e.target.value)}
           placeholder={config.placeholderKey ? t(config.placeholderKey) : ""}
@@ -168,6 +170,7 @@ export default function SetupForm({
     if (config.type === "date") {
       return (
         <Input
+          {...inputProps}
           type="date"
           value={form[config.key] || ""}
           onChange={(e) => handleChange(config.key, e.target.value)}
@@ -178,6 +181,7 @@ export default function SetupForm({
     if (config.type === "number") {
       return (
         <Input
+          {...inputProps}
           type="number"
           min={10}
           max={480}
@@ -190,6 +194,7 @@ export default function SetupForm({
     }
     return (
       <Input
+        {...inputProps}
         value={form[config.key] || ""}
         onChange={(e) => handleChange(config.key, e.target.value)}
         placeholder={config.placeholderKey ? t(config.placeholderKey) : ""}
@@ -220,13 +225,22 @@ export default function SetupForm({
             <div className="flex items-center gap-3 mb-2">
               {React.createElement(FIELD_CONFIG[step].icon, { className: "w-5 h-5 text-slate-600" })}
               <CardTitle className="text-xl font-semibold text-slate-800">
-                {t(FIELD_CONFIG[step].labelKey)}
+                <label htmlFor={"plan-" + FIELD_CONFIG[step].key}>{t(FIELD_CONFIG[step].labelKey)}</label>
               </CardTitle>
             </div>
             <p className="text-sm text-slate-500">{t(FIELD_CONFIG[step].descriptionKey)}</p>
           </CardHeader>
           <CardContent className="space-y-4">
             {renderField(FIELD_CONFIG[step])}
+            {step === 0 && !form.program_name && <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" onClick={() => handleChange("program_name", t("placement.program"))}>
+                {t("placement.choose")}
+              </Button>
+              <p className="text-xs text-slate-600">{t("placement.note")}</p>
+            </div>}
+            {step === 1 && supportsPlacement(form.program_name) && (
+              <PlacementQuiz setTakingQuiz={setTakingQuiz} saved={form.placement_answers} onChange={(answers) => handleChange("placement_answers", answers)} />
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -276,7 +290,7 @@ export default function SetupForm({
         </Card>
       )}
 
-      <div className="flex justify-between mt-6">
+      <div className="mt-6 flex flex-wrap justify-between gap-2">
         <Button
           variant="ghost"
           onClick={() => handleStepChange(step - 1)}
@@ -289,7 +303,7 @@ export default function SetupForm({
           <Button
             onClick={() => handleStepChange(step + 1)}
             disabled={!isStepValid()}
-            className="bg-slate-800 hover:bg-slate-700 text-white gap-2"
+            className="bg-emerald-900 hover:bg-emerald-800 text-white gap-2"
           >
             {t("common.continue")} <ChevronRight className="w-4 h-4" />
           </Button>

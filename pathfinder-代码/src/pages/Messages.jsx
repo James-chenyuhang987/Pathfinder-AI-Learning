@@ -7,7 +7,10 @@ import { FramedAvatar } from "@/components/rewards/FramedAvatar";
 import { useAuth } from "@/lib/AuthContext";
 import { useLanguage } from "@/lib/LanguageContext";
 
-const THREADS_KEY = ["direct-message-threads"];
+function appendMessage(current, message) {
+  const messages = Array.isArray(current) ? current : [];
+  return messages.some((item) => item.id === message.id) ? messages : [...messages, message];
+}
 
 function initialsFor(name) {
   return (name || "P")
@@ -23,77 +26,95 @@ export default function Messages() {
   const { formatRelativeTime, t } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedThreadId = searchParams.get("thread");
-  const [input, setInput] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
+  const [drafts, setDrafts] = useState({});
+  const { input = "", sending = false, error = "" } = drafts[selectedThreadId] || {};
+  // Keep asynchronous sends and errors bound to their original recipient.
+  const updateDraft = (changes) => setDrafts((previous) => ({
+    ...previous,
+    [selectedThreadId]: { ...previous[selectedThreadId], ...changes },
+  }));
+  const threadsKey = ["direct-message-threads", user.id];
+  const messageKey = ["direct-messages", user.id, selectedThreadId];
   const endRef = useRef(null);
   const queryClient = useQueryClient();
+  const [connected, setConnected] = useState(false);
+  const fallbackInterval = connected ? 15000 : 4000;
 
-  const { data: threads = [], isLoading: threadsLoading } = useQuery({
-    queryKey: THREADS_KEY,
-    queryFn: () => base44.operations.listDirectMessageThreads(),
+  const { data: threads = [], isLoading: threadsLoading, isError: threadError, refetch: reloadThreads } = useQuery({
+    queryKey: threadsKey,
+    queryFn: ({ signal }) => base44.operations.listDirectMessageThreads(signal),
+    refetchOnWindowFocus: true,
+    refetchInterval: fallbackInterval,
   });
 
   const selectedThread = threads.find((thread) => thread.thread_id === selectedThreadId);
-  const { data: messages = [], isLoading: messagesLoading } = useQuery({
-    queryKey: ["direct-messages", selectedThreadId],
-    queryFn: () => base44.operations.listDirectMessages(selectedThreadId),
-    enabled: Boolean(selectedThreadId),
+  const { data: messages = [], isLoading: messagesLoading, isError: messagesError, refetch: reloadMessages } = useQuery({
+    queryKey: messageKey,
+    queryFn: ({ signal }) => base44.operations.listDirectMessages(selectedThreadId, signal),
+    enabled: Boolean(selectedThread),
+    refetchOnWindowFocus: true,
+    refetchInterval: fallbackInterval,
   });
 
+  const threadReady = Boolean(selectedThread);
+  const lastReceived = messages.findLast((message) => message.sender_id !== user.id);
   useEffect(() => {
-    if (!selectedThreadId) return undefined;
+    if (!threadReady || !lastReceived || lastReceived.read_at) return;
+    let active = true;
     void base44.operations.markDirectThreadRead(selectedThreadId)
-      .then(() => queryClient.invalidateQueries({ queryKey: THREADS_KEY }));
-
-    return base44.operations.subscribeToDirectMessages(selectedThreadId, (message) => {
-      queryClient.setQueryData(["direct-messages", selectedThreadId], (current) => {
-        const currentMessages = Array.isArray(current) ? current : [];
-        return currentMessages.some((item) => item.id === message.id)
-          ? currentMessages
-          : [...currentMessages, message];
-      });
-      void base44.operations.markDirectThreadRead(selectedThreadId);
-      void queryClient.invalidateQueries({ queryKey: THREADS_KEY });
-    });
-  }, [queryClient, selectedThreadId]);
+      .then(() => {
+        if (active) void queryClient.invalidateQueries({ queryKey: threadsKey });
+      })
+      .catch(() => { if (active) updateDraft({ error: "messages.readFailed" }); });
+    return () => { active = false; };
+  }, [queryClient, selectedThreadId, threadReady, lastReceived?.id, lastReceived?.read_at, user.id]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    let active = true;
+    const off = base44.operations.subscribeToDirectMessages(user.id, (threadId) => {
+      if (!active) return;
+      // An in-flight initial read may still contain an empty snapshot. Discard
+      // it before refetching, including when the inbox has no cached data yet.
+      const refresh = (queryKey) => {
+        void queryClient.cancelQueries({ queryKey });
+        void queryClient.invalidateQueries({ queryKey });
+      };
+      refresh(["direct-message-threads", user.id]);
+      refresh(threadId ? ["direct-messages", user.id, threadId] : ["direct-messages", user.id]);
+    }, (ready) => { if (active) setConnected(ready); });
+    return () => { active = false; off(); };
+  }, [queryClient, user.id]);
 
-  const selectThread = (threadId) => {
-    setSearchParams({ thread: threadId });
-    setError("");
-  };
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedThreadId, messages.length]);
+
+  const selectThread = (threadId) => setSearchParams({ thread: threadId });
 
   const sendMessage = async () => {
     const content = input.trim();
-    if (!content || !selectedThreadId || sending) return;
-    setSending(true);
-    setError("");
-    setInput("");
+    if (!content || !threadReady || sending) return;
+    updateDraft({ sending: true, error: "" });
     try {
       const message = await base44.operations.sendDirectMessage(selectedThreadId, content);
-      queryClient.setQueryData(["direct-messages", selectedThreadId], (current) => {
-        const currentMessages = Array.isArray(current) ? current : [];
-        return currentMessages.some((item) => item.id === message.id)
-          ? currentMessages
-          : [...currentMessages, message];
-      });
-      await queryClient.invalidateQueries({ queryKey: THREADS_KEY });
-    } catch (sendError) {
-      console.error("Could not send direct message.", sendError);
-      setInput(content);
-      setError(t("messages.sendFailed"));
-    } finally {
-      setSending(false);
+      queryClient.setQueryData(messageKey, (current) => appendMessage(current, message));
+      updateDraft({ sending: false, input: "", error: "" });
+      void queryClient.invalidateQueries({ queryKey: threadsKey });
+    } catch {
+      updateDraft({ sending: false, error: "messages.sendFailed" });
     }
   };
 
+  if (threadError || messagesError) return (
+    <div className="space-y-4 p-8 text-center">
+      <p role="alert">{t("messages.loadFailed")}</p>
+      <button className="rounded-lg border px-4 py-2" onClick={() => threadError ? reloadThreads() : reloadMessages()}>{t("auth.retry")}</button>
+    </div>
+  );
+
   return (
-    <div className="min-h-[calc(100vh-3.5rem)] bg-slate-50 md:min-h-screen">
-      <div className="mx-auto flex h-[calc(100vh-3.5rem)] max-w-6xl overflow-hidden bg-white shadow-sm md:h-screen">
+    <div className="min-h-[calc(100dvh-4rem)] bg-slate-50 md:min-h-screen">
+      <div className="mx-auto flex h-[calc(100dvh-4rem)] max-w-6xl overflow-hidden bg-white shadow-sm md:h-screen">
         <aside className={`${selectedThreadId ? "hidden md:flex" : "flex"} w-full flex-col border-r border-slate-200 md:w-80`}>
           <div className="border-b border-slate-200 p-5">
             <h1 className="flex items-center gap-2 text-xl font-bold text-slate-800">
@@ -168,7 +189,7 @@ export default function Messages() {
                   innerClassName=""
                 />
                 <div>
-                  <h2 className="font-semibold text-slate-800">{selectedThread.other_full_name}</h2>
+                  <h2 className="font-semibold text-slate-800 [overflow-wrap:anywhere]">{selectedThread.other_full_name}</h2>
                   <p className="text-xs text-slate-400">{t("messages.privateHint")}</p>
                 </div>
               </div>
@@ -197,13 +218,15 @@ export default function Messages() {
                 <div ref={endRef} />
               </div>
               <div className="border-t border-slate-200 bg-white p-4">
-                {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
+                {error && <p role="alert" className="mb-2 text-sm text-red-600">{t(error)}</p>}
                 <div className="flex items-end gap-3">
                   <textarea
+                    aria-label={t("messages.placeholder")}
                     value={input}
-                    onChange={(event) => setInput(event.target.value)}
+                    disabled={sending}
+                    onChange={(event) => updateDraft({ input: event.target.value, error: "" })}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter" && !event.shiftKey) {
+                      if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                         event.preventDefault();
                         void sendMessage();
                       }
@@ -211,10 +234,11 @@ export default function Messages() {
                     maxLength={4000}
                     rows={2}
                     placeholder={t("messages.placeholder")}
-                    className="max-h-32 flex-1 resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-violet-300"
+                    className="max-h-32 min-w-0 flex-1 resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-violet-300"
                   />
                   <button
                     type="button"
+                    aria-label={t("messages.startChat")}
                     onClick={sendMessage}
                     disabled={!input.trim() || sending}
                     className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-600 text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
@@ -227,7 +251,12 @@ export default function Messages() {
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center text-center">
               <MessageCircle className="h-12 w-12 text-slate-200" />
-              <p className="mt-4 font-medium text-slate-600">{t("messages.selectConversation")}</p>
+              {threadsLoading ? <Loader2 className="mt-4 h-5 w-5 animate-spin" /> : (
+                <p className="mt-4 font-medium text-slate-600">{t(selectedThreadId ? "messages.missing" : "messages.selectConversation")}</p>
+              )}
+              {selectedThreadId && !threadsLoading && (
+                <button className="mt-4 rounded-lg border px-4 py-2" onClick={() => setSearchParams({})}>{t("common.back")}</button>
+              )}
             </div>
           )}
         </section>

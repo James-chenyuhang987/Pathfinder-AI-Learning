@@ -22,6 +22,8 @@ jobs:
     env:
       VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
       VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      VITE_GITHUB_LOGIN: ${{ vars.VITE_GITHUB_LOGIN }}
+      VITE_PASSWORD_RECOVERY: ${{ vars.VITE_PASSWORD_RECOVERY }}
       VITE_BASE_PATH: /
 
     steps:
@@ -51,6 +53,12 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Frontend regression tests
+        run: npm test
 
       - name: Build
         run: npm run build

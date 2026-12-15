@@ -27,32 +27,8 @@ import {
 } from "@/lib/learning-plans";
 import { navigateToPage } from "@/utils";
 import { FramedAvatar } from "@/components/rewards/FramedAvatar";
-
-function dateKey(date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function calculateStreak(records) {
-  const completedDates = new Set(
-    records
-      .filter((record) => record.status === "completed" && record.date)
-      .map((record) => record.date),
-  );
-  const cursor = new Date();
-  if (!completedDates.has(dateKey(cursor))) {
-    cursor.setDate(cursor.getDate() - 1);
-  }
-
-  let streak = 0;
-  while (completedDates.has(dateKey(cursor))) {
-    streak += 1;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return streak;
-}
+import { usePlanMistakes, usePlanProgress } from "@/hooks/use-plan-history";
+import { averageScore, overallScore, studyStreak } from "@/lib/study-progress";
 
 function getRole(user) {
   if (user?.role === "admin") return "admin";
@@ -72,37 +48,25 @@ export default function Profile() {
     setFullName(user?.full_name || "");
   }, [user?.full_name]);
 
-  const { data: activePlan = null, isLoading: planLoading } = useQuery({
+  const active = useQuery({
     queryKey: activePlanForUserQueryKey(user?.id),
     queryFn: () => fetchActivePlanForUser(user.id),
     enabled: Boolean(user?.id) && isStudent,
   });
 
-  const { data: records = [], isLoading: recordsLoading } = useQuery({
-    queryKey: ["profile", "check-ins", activePlan?.id],
-    queryFn: () => base44.entities.CheckInRecord.filter({ plan_id: activePlan.id }, "-day_number", 1000),
-    enabled: Boolean(activePlan?.id),
-  });
-
-  const { data: errors = [], isLoading: errorsLoading } = useQuery({
-    queryKey: ["profile", "errors", activePlan?.id],
-    queryFn: () => base44.entities.ErrorBookEntry.filter({ plan_id: activePlan.id }, "-error_date", 1000),
-    enabled: Boolean(activePlan?.id),
-  });
+  const { data: activePlan, isLoading: planLoading } = active;
+  const progress = usePlanProgress(activePlan?.id);
+  const mistakes = usePlanMistakes(activePlan?.id);
+  const { data: records = [], isLoading: recordsLoading } = progress;
+  const { data: errors = [], isLoading: errorsLoading } = mistakes;
+  const failed = [active, progress, mistakes].find((query) => query.isError);
 
   const stats = useMemo(() => {
     const completed = records.filter((record) => record.status === "completed");
-    const scored = completed
-      .map((record) => record.overall_accuracy ?? record.basic_accuracy)
-      .filter((accuracy) => accuracy != null);
-    const averageAccuracy = scored.length
-      ? Math.round(scored.reduce((sum, accuracy) => sum + accuracy, 0) / scored.length)
-      : 0;
-
     return {
       completedDays: completed.length,
-      averageAccuracy,
-      streak: calculateStreak(records),
+      averageAccuracy: averageScore(completed.map(overallScore)),
+      streak: studyStreak(records),
       unreviewedErrors: errors.filter((error) => !error.review_completed).length,
     };
   }, [errors, records]);
@@ -115,7 +79,7 @@ export default function Profile() {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase())
     .join("");
-  const dataLoading = planLoading || recordsLoading || errorsLoading;
+  const dataLoading = planLoading || recordsLoading || errorsLoading || Boolean(failed);
 
   const handleSave = async (event) => {
     event.preventDefault();
@@ -156,7 +120,7 @@ export default function Profile() {
     },
     {
       label: t("profile.averageAccuracy"),
-      value: dataLoading || !stats.completedDays ? "—" : `${stats.averageAccuracy}%`,
+      value: dataLoading || stats.averageAccuracy == null ? "—" : `${stats.averageAccuracy}%`,
       icon: Target,
       color: "bg-sky-50 text-sky-600",
     },
@@ -220,6 +184,12 @@ export default function Profile() {
           </CardContent>
         </Card>
 
+        {isStudent && failed && (
+          <div className="flex flex-wrap items-center gap-3">
+            <p role="alert">{t("learning.loadFailed")}</p>
+            <Button variant="outline" onClick={() => failed.refetch()}>{t("auth.retry")}</Button>
+          </div>
+        )}
         {isStudent && (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {statCards.map((stat) => (
@@ -243,7 +213,7 @@ export default function Profile() {
                 <CardTitle className="text-lg text-slate-800">{t("profile.currentPlan")}</CardTitle>
               </CardHeader>
               <CardContent>
-                {planLoading ? (
+                {active.isError ? <p>{t("learning.loadFailed")}</p> : planLoading ? (
                   <p className="text-sm text-slate-400">{t("common.loading")}</p>
                 ) : activePlan ? (
                   <div className="space-y-5">

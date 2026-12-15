@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
 import { Users, BookOpen, Trophy, BarChart3, ChevronDown, ChevronUp, Copy, CheckCircle, Hash, ShieldCheck } from "lucide-react";
@@ -6,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/lib/AuthContext";
 import { useLanguage } from "@/lib/LanguageContext";
+import { averageScore, overallScore, studyStreak } from "@/lib/study-progress";
 
 function AccuracyPill({ value, label }) {
   if (value == null) return null;
@@ -18,33 +20,27 @@ function StudentCard({ email, plans, records }) {
   const [expanded, setExpanded] = useState(false);
   const completedDays = records.filter(r => r.status === 'completed').length;
   const activePlan = plans.find(p => p.status === 'active');
-  const recentRecords = records.filter(r => r.status === 'completed' && r.basic_accuracy != null)
-    .sort((a, b) => b.day_number - a.day_number).slice(0, 5);
-  const avgBasic = recentRecords.length
-    ? Math.round(recentRecords.reduce((s, r) => s + r.basic_accuracy, 0) / recentRecords.length) : null;
-
-  const sorted = [...records.filter(r => r.status === 'completed')].sort((a, b) => b.day_number - a.day_number);
-  let streak = 0;
-  for (let i = 0; i < sorted.length; i++) {
-    if (sorted[i].day_number === (sorted[0]?.day_number - i)) streak++;
-    else break;
-  }
+  // The class query returns newest first across all plans. Day numbers reset
+  // on a new plan and cannot be used to sort sessions from different plans.
+  const recentRecords = records.filter(r => r.status === 'completed' && overallScore(r) != null).slice(0, 5);
+  const recentAverage = averageScore(recentRecords.map(overallScore));
+  const streak = studyStreak(records);
 
   return (
     <div className="border border-slate-100 rounded-xl overflow-hidden hover:border-slate-200 transition-colors">
-      <button className="w-full text-left p-4 flex items-center justify-between bg-white hover:bg-slate-50 transition-colors"
-        onClick={() => setExpanded(!expanded)}>
-        <div className="flex items-center gap-3">
+      <button className="w-full text-left p-4 flex flex-wrap items-center justify-between bg-white hover:bg-slate-50 transition-colors"
+        aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <div className="flex min-w-0 items-center gap-3">
           <div className="w-10 h-10 bg-gradient-to-br from-violet-400 to-indigo-500 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
             {email[0]?.toUpperCase()}
           </div>
-          <div>
+          <div className="min-w-0 break-words">
             <p className="text-sm font-semibold text-slate-800">{email}</p>
             <div className="flex items-center gap-2 mt-0.5 flex-wrap">
               {activePlan && <span className="text-xs text-slate-500">📘 {activePlan.program_name}</span>}
               <span className="text-xs text-emerald-600 font-medium">✅ {t("teacher.days", { count: completedDays })}</span>
               {streak > 1 && <span className="text-xs text-orange-500 font-medium">🔥 {t("teacher.streak", { count: streak })}</span>}
-              {avgBasic != null && <AccuracyPill value={avgBasic} label={t("teacher.average")} />}
+              {recentAverage != null && <AccuracyPill value={recentAverage} label={t("teacher.average")} />}
             </div>
           </div>
         </div>
@@ -58,7 +54,7 @@ function StudentCard({ email, plans, records }) {
             <div className="space-y-2">
               {plans.length === 0 ? <p className="text-xs text-slate-400">{t("teacher.noPlans")}</p> : plans.map(plan => (
                 <div key={plan.id} className="bg-white rounded-lg border border-slate-100 p-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between">
                     <p className="text-sm font-medium text-slate-700">{plan.program_name}</p>
                     <Badge className={plan.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}>
                       {t(`status.${plan.status}`)}
@@ -77,7 +73,7 @@ function StudentCard({ email, plans, records }) {
               <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">{t("teacher.recentSessions")}</p>
               <div className="space-y-1.5">
                 {recentRecords.map(rec => (
-                  <div key={rec.id} className="bg-white rounded-lg border border-slate-100 p-2.5 flex items-center justify-between">
+                  <div key={rec.id} className="bg-white rounded-lg border border-slate-100 p-2.5 flex flex-wrap items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-mono text-slate-400">{t("common.day", { day: rec.day_number })}</span>
                       <span className="text-xs text-slate-500">{rec.date}</span>
@@ -100,10 +96,16 @@ function StudentCard({ email, plans, records }) {
 function ClassCodeBanner({ classroom }) {
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
-  const copy = () => {
-    navigator.clipboard.writeText(classroom.class_code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(classroom.class_code);
+      setCopied(true);
+      setCopyFailed(false);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopyFailed(true);
+    }
   };
 
   return (
@@ -116,11 +118,13 @@ function ClassCodeBanner({ classroom }) {
         <p className="text-xs text-slate-500">{t("teacher.shareCode")}</p>
       </div>
       <div className="flex items-center gap-2 bg-white border border-blue-200 rounded-xl px-4 py-2">
-        <span className="font-mono text-xl font-bold text-blue-700 tracking-widest">{classroom.class_code}</span>
-        <button onClick={copy} className="ml-2 text-slate-400 hover:text-blue-600 transition-colors">
+        <span className="font-mono text-xl font-bold text-blue-700 select-all tracking-widest">{classroom.class_code}</span>
+        <button aria-label={t("teacher.copy")} onClick={copy} className="ml-2 text-slate-400 hover:text-blue-600 transition-colors">
           {copied ? <CheckCircle className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
         </button>
       </div>
+      {copyFailed && <p role="alert" className="text-sm text-amber-900">{t("teacher.manualCopy")}</p>}
+      {copied && <span role="status" className="text-sm text-emerald-900">{t("teacher.copied")}</span>}
     </div>
   );
 }
@@ -133,42 +137,27 @@ export default function TeacherDashboard() {
   const isAdmin = currentUser?.role === "admin";
   const canViewTeacherDashboard = currentUser?.app_role === "teacher" || isAdmin;
 
-  // Load teacher's own classroom
-  const { data: classrooms = [], isLoading: classroomLoading } = useQuery({
-    queryKey: ['my-classroom', currentUser?.email],
-    queryFn: () => base44.entities.Classroom.filter({ teacher_email: currentUser.email }),
-    enabled: canViewTeacherDashboard && !!currentUser?.email,
+  const teacherId = currentUser?.id;
+  const overview = useQuery({
+    queryKey: ["class-overview", teacherId],
+    queryFn: async () => {
+      const [room] = await base44.entities.Classroom.filter({ teacher_id: teacherId });
+      if (!room) return null;
+      const members = room.members || [];
+      const progress = await base44.operations.getClassroomProgress(members.map((m) => m.student_id));
+      return { room, ...progress };
+    },
+    enabled: Boolean(canViewTeacherDashboard && teacherId),
+    refetchOnWindowFocus: true,
   });
-  const classroom = classrooms[0];
-
-  // Students in this class
-  const enrolledEmails = classroom?.student_emails || [];
-
-  const { data: allPlans, isLoading: plansLoading } = useQuery({
-    queryKey: ['teacher-plans', classroom?.id, enrolledEmails],
-    queryFn: async () => (
-      await Promise.all(
-        enrolledEmails.map((email) =>
-          base44.entities.LearningPlan.filter({ created_by: email }, "-created_date", 100)),
-      )
-    ).flat(),
-    initialData: [],
-    enabled: canViewTeacherDashboard && enrolledEmails.length > 0,
-  });
-
-  const { data: allRecords } = useQuery({
-    queryKey: ['teacher-records', classroom?.id, enrolledEmails],
-    queryFn: async () => (
-      await Promise.all(
-        enrolledEmails.map((email) =>
-          base44.entities.CheckInRecord.filter({ created_by: email }, "-created_date", 200)),
-      )
-    ).flat(),
-    initialData: [],
-    enabled: canViewTeacherDashboard && enrolledEmails.length > 0,
-  });
-  const isLoading = classroomLoading || plansLoading;
-
+  const isLoading = overview.isLoading;
+  const classroom = overview.data?.room;
+  if (overview.isError) return (
+    <div className="p-8 text-center">
+      <p role="alert">{t("teacher.loadFailed")}</p>
+      <button onClick={() => overview.refetch()} className="mt-3 rounded-lg border px-4 py-2">{t("auth.retry")}</button>
+    </div>
+  );
   if (!canViewTeacherDashboard) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
@@ -183,38 +172,22 @@ export default function TeacherDashboard() {
     );
   }
 
-  // Filter plans/records to only enrolled students
-  const myPlans = classroom
-    ? allPlans.filter(p => enrolledEmails.includes(p.created_by))
-    : [];
+  const myPlans = overview.data?.plans ?? [];
+  const myRecords = overview.data?.records ?? [];
+  const studentMap = new Map();
+  for (const member of classroom?.members || []) {
+    studentMap.set(member.student_id, { id: member.student_id, email: member.student_email, plans: [], records: [] });
+  }
+  for (const plan of myPlans) studentMap.get(plan.owner_id)?.plans.push(plan);
+  for (const record of myRecords) studentMap.get(record.owner_id)?.records.push(record);
 
-  const myRecords = classroom
-    ? allRecords.filter(r => enrolledEmails.includes(r.created_by))
-    : [];
-
-  // Group by student
-  const studentMap = {};
-  enrolledEmails.forEach(email => {
-    studentMap[email] = { email, plans: [], records: [] };
-  });
-  myPlans.forEach(plan => {
-    if (studentMap[plan.created_by]) studentMap[plan.created_by].plans.push(plan);
-  });
-  myRecords.forEach(rec => {
-    if (studentMap[rec.created_by]) studentMap[rec.created_by].records.push(rec);
-  });
-
-  const students = Object.values(studentMap);
+  const students = Array.from(studentMap.values());
   const filtered = filterPlan
     ? students.filter(s => s.plans.some(p => p.program_name.toLowerCase().includes(filterPlan.toLowerCase())))
     : students;
 
   const totalCompleted = myRecords.filter(r => r.status === 'completed').length;
-  const avgOverall = (() => {
-    const withAcc = myRecords.filter(r => r.basic_accuracy != null);
-    if (!withAcc.length) return null;
-    return Math.round(withAcc.reduce((s, r) => s + r.basic_accuracy, 0) / withAcc.length);
-  })();
+  const avgOverall = averageScore(myRecords.filter(r => r.status === 'completed').map(overallScore));
 
   const tabs = [
     { id: "students", label: t("teacher.myStudents"), icon: Users },
@@ -231,6 +204,15 @@ export default function TeacherDashboard() {
           <p className="text-sm text-slate-500 mt-1">{t("teacher.subtitle")}</p>
         </div>
 
+        <button className="mb-4 rounded-xl border bg-white px-4 py-2 text-sm font-semibold" disabled={overview.isFetching} onClick={() => overview.refetch()}>
+          {t(overview.isFetching ? "common.loading" : "teacher.refresh")}
+        </button>
+        {classroom && currentUser.app_role === "teacher" && <div className="mb-5 flex flex-wrap items-center gap-3">
+          <Link to="/Assignments?new=1" className="rounded-xl bg-[#104c3d] px-4 py-3 text-sm font-bold text-white hover:bg-emerald-950">
+            {t("assign.new")}
+          </Link>
+          <Link to="/Assignments" className="px-2 py-2 text-sm font-semibold text-emerald-900 underline">{t("assign.back")}</Link>
+        </div>}
         {/* Tabs */}
         <div className="flex gap-1 mb-6 bg-white border border-slate-200 rounded-xl p-1 w-fit">
           {tabs.map(t => (
@@ -256,7 +238,7 @@ export default function TeacherDashboard() {
             {/* Summary */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
               {[
-                { label: t("teacher.students"), value: enrolledEmails.length, icon: Users, color: "text-violet-600", bg: "bg-violet-50" },
+                { label: t("teacher.students"), value: students.length, icon: Users, color: "text-violet-600", bg: "bg-violet-50" },
                 { label: t("teacher.activePlans"), value: myPlans.filter(p => p.status === 'active').length, icon: BookOpen, color: "text-blue-600", bg: "bg-blue-50" },
                 { label: t("teacher.daysCompleted"), value: totalCompleted, icon: Trophy, color: "text-emerald-600", bg: "bg-emerald-50" },
                 { label: t("teacher.averageAccuracy"), value: avgOverall != null ? `${avgOverall}%` : "—", icon: BarChart3, color: "text-amber-600", bg: "bg-amber-50" },
@@ -276,7 +258,7 @@ export default function TeacherDashboard() {
             </div>
 
             <div className="mb-4">
-              <input type="text" placeholder={t("teacher.filterProgram")}
+              <input type="text" aria-label={t("teacher.filterProgram")} placeholder={t("teacher.filterProgram")}
                 value={filterPlan} onChange={e => setFilterPlan(e.target.value)}
                 className="w-full h-10 px-4 border border-slate-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-300"
               />
@@ -297,8 +279,8 @@ export default function TeacherDashboard() {
               </div>
             ) : (
               <div className="space-y-3">
-                {filtered.map((student, i) => (
-                  <StudentCard key={i} email={student.email} plans={student.plans} records={student.records} />
+                {filtered.map((student) => (
+                  <StudentCard key={student.id} email={student.email} plans={student.plans} records={student.records} />
                 ))}
               </div>
             )}
@@ -371,7 +353,7 @@ function AdminPanelEmbed() {
         <h3 className="text-sm font-bold text-slate-600 mb-3 uppercase tracking-wide">{t("admin.allClassrooms")}</h3>
         <div className="space-y-2">
           {classrooms.map(c => (
-            <div key={c.id} className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-between">
+            <div key={c.id} className="bg-white border border-slate-100 rounded-xl p-3 flex flex-wrap items-center justify-between">
               <div>
                 <p className="text-sm font-semibold text-slate-700">{c.class_name}</p>
                 <p className="text-xs text-slate-400">{c.teacher_email} · {t("admin.studentCount", { count: (c.student_emails || []).length })}</p>
@@ -397,7 +379,7 @@ function AdminPanelEmbed() {
           <div className="space-y-2">
             {users.map((u, i) => (
               <div key={i} className="bg-white border border-slate-100 rounded-xl p-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 bg-slate-200 rounded-full flex items-center justify-center text-xs font-bold text-slate-600">
                       {u.email[0]?.toUpperCase()}

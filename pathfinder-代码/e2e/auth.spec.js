@@ -1,0 +1,172 @@
+import { dataOrThrow, expect, seedHistory, noOverflow, screenshot, signIn, studentSetup, test } from "./helpers";
+
+test("bilingual login page, password toggle and recovery from provider rejection", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await screenshot(page, "login");
+  await page.getByRole("button", { name: "简体中文" }).click();
+  await expect(page.getByLabel("邮箱", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.reload();
+  await page.getByRole("tab", { name: "注册账户" }).click();
+  await expect(page.getByLabel("确认密码", { exact: true })).toBeVisible();
+  await screenshot(page, "mobile-registration");
+  await noOverflow(page);
+  await page.getByRole("button", { name: "显示密码" }).click();
+  await expect(page.getByLabel("密码", { exact: true })).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "English" }).click();
+  await page.goto("/?error=access_denied&error_description=private&sb_flow_id=old");
+  await expect(page.getByRole("alert")).toContainText("GitHub");
+  await expect(page).not.toHaveURL(/error|private|sb_flow_id/);
+  await page.getByLabel("Email", { exact: true }).fill("user@example.test");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("signup, back, sign out before role setup, sign in, refresh and sign out again", async ({ page, accounts }) => {
+  const account = await accounts.register();
+  await page.getByText("I'm a Teacher").click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await signIn(page, { ...account, password: "incorrect-password" });
+  await expect(page.getByRole("alert")).toContainText("email or password is incorrect");
+  await signIn(page, account);
+  await studentSetup(page);
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Dashboard" })).toBeVisible();
+  await screenshot(page, "dashboard");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByLabel("Email", { exact: true }).waitFor();
+  await page.reload();
+  await signIn(page, account);
+  await expect(page).toHaveURL(/#\/Dashboard$/);
+  await page.goto("/#/TeacherDashboard");
+  await expect(page).toHaveURL(/#\/Dashboard$/);
+});
+
+test("mobile role setup, keyboard navigation and sign out", async ({ page, accounts }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await accounts.register();
+  await noOverflow(page);
+  await studentSetup(page);
+  await noOverflow(page);
+  await screenshot(page, "mobile-dashboard");
+  const menu = page.getByRole("button", { name: "Navigation" });
+  await menu.click();
+  await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+});
+
+test("signed-in student changes a password and logs in with the new one", async ({ page, accounts }) => {
+  const account = await accounts.register();
+  await studentSetup(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByText("Change password", { exact: true }).click();
+  const next = account.password + "a";
+  await page.getByLabel("Current password").fill("old-password-mismatch");
+  await page.getByLabel("New password").fill(next);
+  await page.getByLabel("Confirm Password").fill(next);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("alert")).toContainText(/Check your current password/);
+  await page.getByLabel("Current password").fill(account.password);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/Password updated/)).toBeVisible();
+  await page.getByRole("main").getByRole("button", { name: "Sign out" }).click();
+  await signIn(page, account);
+  await expect(page.getByRole("alert")).toContainText("email or password is incorrect");
+  await signIn(page, { ...account, password: next });
+  await expect(page).toHaveURL(/#\/Dashboard$/);
+});
+
+test("sign out propagates to other tabs and protects a private link", async ({ page, accounts, context }) => {
+  const account = await accounts.register();
+  await studentSetup(page);
+  const tab = await context.newPage();
+  await tab.goto("/#/Settings");
+  await expect(tab.getByText(account.email, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(tab.getByLabel("Email", { exact: true })).toBeVisible();
+  await expect(tab.getByText(account.email)).toHaveCount(0);
+  await signIn(tab, account);
+  await expect(tab).toHaveURL(/#\/Settings$/);
+  await expect(page.getByRole("link", { name: "Dashboard" })).toBeVisible();
+});
+
+test("Chinese phone login, first-time class join, persisted membership and sign out", async ({ page, accounts }) => {
+  const teacher = await accounts.register();
+  await page.getByText("I'm a Teacher").click();
+  await page.getByLabel("Class Name").fill("数学一班");
+  await page.getByRole("button", { name: "Create Class & Continue" }).click();
+  const code = await page.getByText(/^[A-Z2-9]{6}$/).innerText();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.setViewportSize({ width: 360, height: 740 });
+  const student = await accounts.register();
+  await page.getByRole("button", { name: "简体中文" }).click();
+  await page.getByText("我是学生").click();
+  const input = page.getByLabel("班级码（选填）");
+  await input.fill("ABC");
+  await page.getByRole("button", { name: "加入班级并继续" }).click();
+  await expect(page.getByRole("alert")).toContainText("6 位班级码");
+  await input.fill(code.toLowerCase());
+  await page.getByRole("button", { name: "加入班级并继续" }).click();
+  await page.getByRole("button", { name: "暂时跳过" }).click();
+  const open = () => page.getByRole("button", { name: "导航菜单" }).click();
+  await open();
+  await page.getByRole("link", { name: "设置", exact: true }).click();
+  await expect(page.getByText(/数学一班/)).toBeVisible();
+  await noOverflow(page);
+  await page.getByRole("main").getByRole("button", { name: "退出登录" }).click();
+  await page.getByLabel("邮箱", { exact: true }).fill(student.email.toUpperCase());
+  await page.getByLabel("密码", { exact: true }).fill(student.password);
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(/#\/Dashboard$/);
+  const connected = page.getByRole("link", { name: new RegExp("已加入班级 " + code) });
+  await expect(connected).toBeVisible();
+  await connected.click();
+  await expect(page.getByText(/数学一班/)).toBeVisible();
+  expect(teacher.id).not.toBe(student.id);
+  await page.reload();
+  await expect(page.getByText(/数学一班/)).toBeVisible();
+  await noOverflow(page);
+});
+
+test("only an administrator sees the cross-account activity overview", async ({ page, accounts }) => {
+  const reviewer = await accounts.register();
+  await studentSetup(page);
+  await page.goto("/#/AdminPanel");
+  await expect(page).toHaveURL(/#\/Dashboard$/);
+  await expect(page.getByRole("link", { name: "Admin" })).toHaveCount(0);
+  const student = await accounts.fixtureUser("Geo Learner");
+  await seedHistory(accounts.admin, student);
+  dataOrThrow(await accounts.admin.from("profiles").update({ role: "admin" }).eq("id", reviewer.id));
+  await page.reload();
+  await page.getByRole("link", { name: "Admin", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Admin Panel" })).toBeVisible();
+  await expect(page.getByText(student.email, { exact: true })).toBeVisible();
+  await expect(page.getByText("Exploring triangles", { exact: true })).toBeVisible();
+  await expect(page.getByText("2 days done", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await noOverflow(page);
+});
+
+test("duplicate sign-up preserves the email and allows sign-in with the original account", async ({ page, accounts }) => {
+  const account = await accounts.register();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("tab", { name: "Create Account" }).click();
+  const email = page.getByLabel("Email", { exact: true });
+  await email.fill(account.email.toUpperCase());
+  await page.getByLabel("Password", { exact: true }).fill(account.password);
+  await page.getByLabel("Confirm Password", { exact: true }).fill(account.password);
+  await page.getByRole("button", { name: "Create Account" }).click();
+  await expect(page.getByRole("alert")).toContainText(/already registered/);
+  await page.getByRole("tab", { name: "Sign In" }).click();
+  await expect(email).toHaveValue(account.email.toUpperCase());
+  const password = page.getByLabel("Password", { exact: true });
+  await expect(password).toHaveValue("");
+  await password.fill(account.password);
+  await password.press("Enter");
+  await expect(page.getByText("How will you use Pathfinder?")).toBeVisible();
+});
