@@ -4,6 +4,22 @@
 
 [更新日志](../CHANGELOG.md) · [产品计划与设计参考](product-plan.md) · [启动与部署](../README.md) · [登录排查](authentication-troubleshooting.md)
 
+## 2026-12-15 五项学习功能验收
+
+本轮 **152 项通过**，其中 Vitest 98 项、Deno 12 项、Playwright 42 项。Chromium 的 42 项包含 9 项真实模型场景，未跳过任何用例。相同用例的重复执行只计一次。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| [今日复习](../pathfinder-代码/e2e/today-review.spec.js) | 归档计划仍可复习，缺少答案的旧题会跳过。口径按 UTC 日期。验证了先答后看、分组、保存失败重试、双窗口并发和 1、3、7、14、30 天间隔。常规复习不请求模型。 |
+| [逐题提示与变式](../pathfinder-代码/e2e/practice.spec.js) | 以 27 + 18 验证两次提示都读取当时的步骤，未直接给出 45。订正三角形错题后可以完成同一知识点的变式。原题重复、选项重复或引文不匹配时会拒绝不合格的题组。 |
+| [作业与讲评](../pathfinder-代码/e2e/assignments.spec.js) | 教师按知识点预览，切换到两页 PDF 出题并发布。学生无个人计划时从首页进入，刷新和提交失败后能保留选择。学生答对 2/3，教师看到 1/1 人交卷，第 2 题排在讲评首位。 |
+| [起点测验与复测](../pathfinder-代码/e2e/placement.spec.js) | 可跳过，切换主题会移除原结果。答对 3/6 后第一课以无进位加法开场。进位加法从待练习变为练习中，复测 2/2 后通过，刷新保留两次作答。另有[固定题库与难度分界测试](../pathfinder-代码/tests/placement.test.js)。 |
+| [讲义与 PDF](../pathfinder-代码/e2e/practice.spec.js) | 验证中英文讲义、暂时断网后的重试、多页文本提取、空白和损坏文件处理。引用逐字匹配，点击跳回原段高亮，返回按钮将焦点交还对应题目。 |
+
+- 本机 Node.js 26.9.0 和独立目录中的 Node.js 22.24.0 均通过 `npm run check`。独立目录使用 npm 10.9.11 从锁文件安装。浏览器访问 `npm run local:preview` 生成的生产模式构建，使用本机 Supabase、Mailpit 和 Ollama 的 `qwen3:4b`。
+- [后端验收脚本](../pathfinder-代码/scripts/check-backend.mjs)另计。`npm run test:backend` 和 `npm run test:model` 均通过，覆盖班外访问、退班、交卷前的答案隔离、截止时间、重复提交、复测数据归属、课程批改及重复请求。Supabase 本机数据库检查未发现公共架构错误。
+- 以上结果仅覆盖本机环境。发布前需按 [README](../README.md#后端与-ai-配置) 完成迁移并更新 Edge Function 和前端。模型生成的内容仍需核对，扫描件没有文字识别功能。
+
 ## 2026-12-15 回归复测
 
 本轮共 **124 项通过**，包括 84 项 Vitest、9 项 Deno 和 31 项 Chromium 测试。浏览器测试包含 4 项本机模型场景，未跳过任何用例。Node.js 22.24.0 和 26.9.0 均通过 `npm run check`，相同用例只计一次。

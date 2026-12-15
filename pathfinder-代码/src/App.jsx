@@ -18,7 +18,7 @@ const routes = Object.entries(pages).map(([path, load]) => ({
   page: path.slice("./pages/".length, -".jsx".length),
   Page: lazy(load),
 }));
-const studentPages = new Set(["Dashboard", "Setup", "PlanView", "DailyCheckIn", "KnowledgeGraph", "ErrorBook", "SocraticChat", "RewardShop"]);
+const studentPages = new Set(["Dashboard", "Setup", "PlanView", "DailyCheckIn", "KnowledgeGraph", "ErrorBook", "TodayReview", "Practice", "SocraticChat", "RewardShop"]);
 
 function LoadingScreen() {
   const { t } = useLanguage();

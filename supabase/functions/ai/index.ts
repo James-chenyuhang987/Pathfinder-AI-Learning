@@ -10,7 +10,9 @@ import {
   jsonResponse,
 } from "../_shared/http.ts";
 
+import { planPlacement } from "../_shared/placement.ts";
 import { finalContent, readReply, replySchema } from "./model-output.ts";
+import { checkHint, hintInstructions, practiceInstructions, practiceSchema, readPractice, readSource } from "./practice.ts";
 import { gradeAnswers, gradingSchema, learningPace, lessonSchema, questionSet, renderLesson } from "./lesson.ts";
 
 type JsonSchema = Record<string, unknown>;
@@ -417,6 +419,81 @@ async function invokePrompt(
   return { result };
 }
 
+async function questionContext(body: Record<string, unknown>, userClient: SupabaseClient, user: User) {
+  if (body.error_id) {
+    const { data, error } = await userClient.from("error_book_entries")
+      .select("original_question,core_test_point")
+      .eq("id", requiredUuid(body.error_id, "error_id")).eq("owner_id", user.id).maybeSingle();
+    if (error) throw error;
+    if (!data) throw new HttpError(404, "Mistake unavailable.");
+    return { question: data.original_question, topic: data.core_test_point };
+  }
+  const { data, error } = await userClient.from("check_in_records")
+    .select("content,scenario_type,status")
+    .eq("id", requiredUuid(body.record_id, "record_id")).eq("owner_id", user.id).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new HttpError(404, "Lesson unavailable.");
+  if (body.action === "question_variant" && data.status !== "completed") {
+    throw new HttpError(409, "Complete this lesson before trying a variation.");
+  }
+  const questions = questionSet(data.content, Array(10).fill(""),
+    data.scenario_type === "conflict_avoidance" ? [] : Array(5).fill(""));
+  const selected = questions.find((q) => q.id === body.question_id);
+  if (!selected) throw new HttpError(400, "Unknown lesson question.");
+  return { question: selected.text };
+}
+
+// A model can echo the original or paraphrase a required quote. Allow one
+// corrective generation only for invalid output, never on a network failure.
+async function checkedPractice<T>(messages: ChatMessage[], schema: JsonSchema, validate: (value: unknown) => T) {
+  const response = await callModel(messages, schema);
+  try {
+    return validate(extractJson(response));
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 502) throw error;
+    const retry = await callModel([
+      ...messages,
+      { role: "assistant", content: response.slice(0, 4000) },
+      { role: "user", content: "That response failed validation. Start over with different wording. For a hint, guide without revealing the answer. For practice, change the situation, use unique questions and distinct options, and copy any required quotes verbatim." },
+    ], schema);
+    return validate(extractJson(retry));
+  }
+}
+
+async function tutorPractice(
+  body: Record<string, unknown>, userClient: SupabaseClient, serviceClient: SupabaseClient, user: User,
+) {
+  const language = body.language === "zh-CN" ? "Simplified Chinese" : "English";
+  if (body.action === "question_hint") {
+    const context = await questionContext(body, userClient, user);
+    const steps = body.steps ? requiredString(body.steps, "steps", 4000) : "";
+    const previous = body.previous ? requiredString(body.previous, "previous", 500) : "";
+    await consumeQuota(serviceClient, user, "question_hint", 45, 600);
+    const hint = await checkedPractice([
+      { role: "system", content: hintInstructions(language, Boolean(previous)) },
+      { role: "user", content: JSON.stringify({ ...context, student_steps: steps, previous_hint: previous }) },
+    ], replySchema, (value) => checkHint(readReply(value), previous));
+    return { hint };
+  }
+
+  const variation = body.action === "question_variant";
+  const context = variation ? await questionContext(body, userClient, user) : null;
+  const paragraphs = !variation && body.notes != null ? readSource(body.notes) : [];
+  const input = context ? {
+    topic: "topic" in context ? context.topic : undefined,
+    original_problem_do_not_copy: context.question,
+    task: "Test the exact same concept in a new context. Keep all other skills out. If the original asks for a definition or property, reverse the direction: give the property and ask what satisfies it.",
+  } : paragraphs.length ? { paragraphs } : { topic: requiredString(body.topic, "topic", 140) };
+  const count = variation ? 1 : 3;
+  const schema = practiceSchema(count, paragraphs.length > 0);
+  await consumeQuota(serviceClient, user, "generate_practice", 20, 600);
+  const questions = await checkedPractice([
+    { role: "system", content: practiceInstructions(language, paragraphs.length > 0, variation) },
+    { role: "user", content: JSON.stringify(input) },
+  ], schema, (value) => readPractice(value, count, paragraphs, context?.question));
+  return { questions, paragraphs };
+}
+
 async function createCheckIn(
   body: Record<string, unknown>,
   serviceClient: SupabaseClient,
@@ -483,6 +560,11 @@ async function createCheckIn(
     textValue(plan.full_plan_content, 30_000),
     nextDay,
   ) || `Day ${nextDay} of the learning plan.`;
+  const placement = nextDay === 1 ? planPlacement(plan) : null;
+  if (placement) {
+    dayContext += "\n" + placement.instruction + " Cover these opening questions in your explanation: " +
+      placement.questions.join(", ") + ". Reserve these sums for basic_1 to basic_3.";
+  }
   const pace = learningPace(recentCompleted);
   if (pace === "consolidate") {
     dayContext +=
@@ -506,7 +588,15 @@ async function createCheckIn(
     },
     { role: "user", content: lessonPrompt },
   ], lessonSchema(isConflict));
-  const content = renderLesson(extractJson(lesson), nextDay, isConflict);
+  const parsed = extractJson(lesson);
+  // Keep the first three slots aligned with the placement even when the
+  // model varies the generated lesson. Later days use the graded results.
+  if (placement && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    placement.questions.forEach((prompt, i) => {
+      (parsed as Record<string, unknown>)["basic_" + (i + 1)] = prompt;
+    });
+  }
+  const content = renderLesson(parsed, nextDay, isConflict);
   const issues = lessonStructureIssues(content, scenarioType);
   if (issues.length) {
     throw new HttpError(502, `The generated lesson failed validation: ${issues.join(" ")}`);
@@ -940,6 +1030,11 @@ async function handleRequest(request: Request) {
     switch (payload.action) {
       case "invoke":
         result = await invokePrompt(payload, serviceClient, authData.user);
+        break;
+      case "question_hint":
+      case "question_variant":
+      case "generate_practice":
+        result = await tutorPractice(payload, userClient, serviceClient, authData.user);
         break;
       case "create_check_in":
         result = await createCheckIn(payload, serviceClient, authData.user);

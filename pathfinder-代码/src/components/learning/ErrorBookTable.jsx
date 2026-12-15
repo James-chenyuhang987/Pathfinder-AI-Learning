@@ -1,4 +1,5 @@
 import React from "react";
+import { MistakeCoach } from "./QuestionCoach";
 import { Link } from "react-router-dom";
 import { Check, ChevronRight } from "lucide-react";
 import { useLanguage } from "@/lib/LanguageContext";
@@ -23,14 +24,7 @@ export default function ErrorBookTable({ errors, onToggleReview, updating }) {
             {entry.error_count > 1 && <span>{t("errorBook.count")} {entry.error_count}</span>}
           </div>
           <h3 className="font-bold leading-6 text-slate-900">{index + 1}. {entry.original_question || entry.question_condensed}</h3>
-          <details className="rounded-xl bg-slate-50 px-4 py-3">
-            <summary className="cursor-pointer font-semibold text-emerald-900">{t("errorBook.details")}</summary>
-            <dl className="mt-3 grid gap-3 leading-6 sm:grid-cols-2">
-              <div><dt className="text-xs text-slate-600">{t("errorBook.yourAnswer")}</dt><dd className="text-red-800">{entry.user_answer}</dd></div>
-              <div><dt className="text-xs text-slate-600">{t("errorBook.correct")}</dt><dd className="text-emerald-800">{entry.correct_answer}</dd></div>
-              <div className="sm:col-span-2"><dt className="text-xs text-slate-600">{t("errorBook.reason")}</dt><dd>{entry.error_reason}</dd></div>
-            </dl>
-          </details>
+          <MistakeCoach entry={entry} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 font-semibold">
               <input type="checkbox" className="h-5 w-5 accent-emerald-800" checked={entry.review_completed}

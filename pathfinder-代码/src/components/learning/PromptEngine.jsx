@@ -1,6 +1,7 @@
 // Central prompt engine that holds the Main Prompt + 3 Sub-Prompts
 // and orchestrates the 3-model pipeline
 import { base44 } from "@/api/base44Client";
+import { planPlacement } from "@/lib/placement";
 import { UNCHANGED_CONTENT_SENTINEL } from "@/lib/learning-content";
 
 /**
@@ -101,6 +102,7 @@ export function refineContextPrompt(context, purpose=null) {
 export function buildUserContext(plan) {
   return `[Learning Program]${plan.program_name}
 [User's Current Foundation]${plan.current_foundation}
+${planPlacement(plan)?.instruction || ""}
 [Planned Total Duration]${plan.total_duration} (Starting: ${plan.start_date || 'TBD'})
 [Minimum Goal]${plan.minimum_goal}
 [Sprint Goal]${plan.sprint_goal}

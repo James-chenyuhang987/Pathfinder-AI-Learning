@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Send, CheckCircle } from "lucide-react";
+import QuestionCoach from "./QuestionCoach";
 import { useLanguage } from "@/lib/LanguageContext";
 import { lessonQuestions } from "@/lib/learning-content";
 import { readAnswers, writeAnswers } from "@/lib/answer-drafts";
@@ -67,13 +68,16 @@ export default function AnswerSubmission({ userId, record, onSubmit, loading, dr
             <CheckCircle size={18} />{t(reviewOnly ? "answers.reviewQuestions" : group === "basic" ? "answers.basicQuestions" : "answers.advancedQuestions")}
           </legend>
           {answers[group].map((answer, index) => (
-            <label key={index} className="block break-words text-sm leading-6 text-slate-800">
+            <div key={index} className="break-words text-sm leading-6 text-slate-800">
+              <label className="block">
               <span className="mr-2 font-bold text-emerald-800">{t("answers.question", { number: index + 1 })}</span>
               {questions[group][index]}
               <textarea name={group + "_" + (index + 1)} required rows={2} maxLength={2000} disabled={loading}
                 className="mt-2 block w-full resize-y rounded-xl border bg-slate-50/80 px-3 py-2 text-base focus:border-emerald-600 focus:bg-white"
                 placeholder={t("answers.placeholder")} value={answer} onChange={(event) => change(group, index, event.target.value)} />
-            </label>
+              </label>
+              <QuestionCoach question={{ record_id: record.id, question_id: group + "_" + (index + 1) }} steps={answer} />
+            </div>
           ))}
         </fieldset>
       ))}

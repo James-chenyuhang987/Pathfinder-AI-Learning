@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePlanMistakes } from "@/hooks/use-plan-history";
@@ -6,7 +7,7 @@ import { navigateToPage } from "@/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, BookMarked, Filter } from "lucide-react";
+import { ArrowLeft, BookMarked, Filter, RotateCcw } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import ErrorBookTable from "../components/learning/ErrorBookTable";
 import { useActivePlan } from "@/hooks/use-active-plan";
@@ -85,6 +86,9 @@ export default function ErrorBook() {
             <h1 className="text-xl font-bold text-slate-800">{t("errorBook.title")}</h1>
             <Badge variant="outline">{t("errorBook.total", { count: errors.length })}</Badge>
           </div>
+          <Button asChild variant="outline" className="gap-2">
+            <Link to="/TodayReview"><RotateCcw size={16} aria-hidden />{t("review.title")}</Link>
+          </Button>
         </div>
 
         {/* High frequency error points */}

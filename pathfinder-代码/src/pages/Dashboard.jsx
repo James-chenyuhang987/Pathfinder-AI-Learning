@@ -1,10 +1,12 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, BookMarked, BookOpen, Check, ChevronRight, CircleHelp, ClipboardCheck, Clock, Compass, GraduationCap, Map, MessagesSquare, Network, Sparkles, Target } from "lucide-react";
+import { ArrowRight, BookMarked, BookOpen, Check, ChevronRight, CircleHelp, ClipboardCheck, Clock, Compass, GraduationCap, Map, MessagesSquare, Network, RotateCcw, Sparkles, Target } from "lucide-react";
 import { useActivePlan } from "@/hooks/use-active-plan";
 import { usePlanMistakes, usePlanProgress } from "@/hooks/use-plan-history";
+import { useMistakeReview } from "@/hooks/use-mistake-review";
 import { useLearningPlanGeneration } from "@/hooks/use-learning-plan-generation";
 import { getSetupDraft } from "@/lib/learning-plan-generation";
+import { planPlacement } from "@/lib/placement";
 import { plannedDays, planFinished } from "@/lib/plan-duration";
 import { overallScore } from "@/lib/study-progress";
 import { useAuth } from "@/lib/AuthContext";
@@ -12,21 +14,45 @@ import { useLanguage } from "@/lib/LanguageContext";
 import ProgressStats from "@/components/learning/ProgressStats";
 import SocraticChatPanel from "@/components/learning/SocraticChatPanel";
 import DailyReminder from "@/components/DailyReminder";
+import AssignmentList from "@/components/learning/AssignmentList";
 
 const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#104c3d] px-5 py-3 text-sm font-bold text-white transition hover:bg-emerald-950";
 const panel = "rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6";
 const shortcuts = [
   { page: "SocraticChat", title: "nav.socraticGuide", subtitle: "dashboard.guideDescription", icon: Sparkles },
   { page: "SocraticForum", title: "nav.forum", subtitle: "dashboard.forumDescription", icon: MessagesSquare },
+  { page: "Practice", title: "nav.practice", subtitle: "practice.intro", icon: BookOpen },
   { page: "KnowledgeGraph", title: "nav.graph", subtitle: "dashboard.graphDescription", icon: Network },
 ];
+
+function ReviewLink({ showEmpty = true }) {
+  const { formatDate, t } = useLanguage();
+  const { data, isError } = useMistakeReview();
+  if (!showEmpty && !data?.due_count && !data?.next_due_on) return null;
+  let detail;
+  if (isError) detail = t("review.openQueue");
+  else if (data?.due_count) detail = t("review.dueCount", { count: data.due_count });
+  else if (data?.next_due_on) detail = t("review.nextDue", { date: formatDate(data.next_due_on) });
+  else if (data) detail = t("review.empty");
+
+  return (
+    <Link to="/TodayReview" className="flex min-h-14 items-center gap-3 rounded-xl bg-[#e5f2e3] p-3 text-emerald-950 hover:bg-emerald-100">
+      <RotateCcw size={18} aria-hidden className="shrink-0" />
+      <span>
+        <span className="block text-sm font-bold">{t("review.title")}</span>
+        {detail && <span className="block text-xs text-emerald-900">{detail}</span>}
+      </span>
+      <ChevronRight size={16} aria-hidden className="ml-auto shrink-0" />
+    </Link>
+  );
+}
 
 function Explore() {
   const { t } = useLanguage();
   return (
     <section>
       <h2 className="mb-3 text-lg font-bold">{t("home.browse")}</h2>
-      <div className="grid gap-3 lg:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {shortcuts.map(({ page, title, subtitle, icon: Icon }) => (
           <Link to={"/" + page} key={page} className={panel + " group flex flex-col gap-2 hover:border-emerald-600"}>
             <div className="flex items-center gap-2 text-emerald-900">
@@ -89,7 +115,6 @@ function LearningOverview({ plan, records, errors }) {
   const total = plannedDays(plan);
   const completed = records.filter((r) => r.status === "completed");
   const done = completed.length;
-  const unreviewed = errors.filter((e) => !e.review_completed).length;
   const action = latest?.status === "completed" ? "home.review"
     : latest?.status === "pending_grading" ? "home.retry" : "home.practice";
   return (
@@ -120,9 +145,13 @@ function LearningOverview({ plan, records, errors }) {
           </div>
         </div>
         <section className={panel + " flex min-w-0 flex-col"}>
-          <h2 className="font-bold">{t("home.todo")}</h2>
+          <h2 className="mb-3 font-bold">{t("home.todo")}</h2>
+          <ReviewLink />
+          {planPlacement(plan) && <Link to="/KnowledgeGraph" className="mt-3 flex items-center gap-3 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-950">
+            <Network size={18} />{t("placement.link")}<ChevronRight size={16} className="ml-auto" />
+          </Link>}
           {[
-            { to: "/ErrorBook", icon: BookMarked, label: unreviewed ? t("home.reviewCount", { count: unreviewed }) : t("home.reviewEmpty") },
+            { to: "/ErrorBook", icon: BookMarked, label: t("review.browseMistakes") },
             { to: "/PlanView", icon: Map, label: t("nav.plan") },
             { to: "/SocraticChat", icon: CircleHelp, label: t("nav.socraticGuide") },
           ].map(({ to, icon: Icon, label }) => (
@@ -194,8 +223,9 @@ export default function Dashboard() {
         </h1>
         <span className="text-sm font-semibold text-slate-500">{formatDate(new Date(), { weekday: "short" })}</span>
       </header>
+      <AssignmentList compact />
       {plan ? <LearningOverview plan={plan} records={records.data || []} errors={errors.data || []} />
-        : <FirstPlan user={user} generation={generation} />}
+        : <><ReviewLink showEmpty={false} /><FirstPlan user={user} generation={generation} /></>}
     </div>
   );
 }

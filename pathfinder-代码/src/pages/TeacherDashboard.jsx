@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
 import { Users, BookOpen, Trophy, BarChart3, ChevronDown, ChevronUp, Copy, CheckCircle, Hash, ShieldCheck } from "lucide-react";
@@ -206,6 +207,12 @@ export default function TeacherDashboard() {
         <button className="mb-4 rounded-xl border bg-white px-4 py-2 text-sm font-semibold" disabled={overview.isFetching} onClick={() => overview.refetch()}>
           {t(overview.isFetching ? "common.loading" : "teacher.refresh")}
         </button>
+        {classroom && currentUser.app_role === "teacher" && <div className="mb-5 flex flex-wrap items-center gap-3">
+          <Link to="/Assignments?new=1" className="rounded-xl bg-[#104c3d] px-4 py-3 text-sm font-bold text-white hover:bg-emerald-950">
+            {t("assign.new")}
+          </Link>
+          <Link to="/Assignments" className="px-2 py-2 text-sm font-semibold text-emerald-900 underline">{t("assign.back")}</Link>
+        </div>}
         {/* Tabs */}
         <div className="flex gap-1 mb-6 bg-white border border-slate-200 rounded-xl p-1 w-fit">
           {tabs.map(t => (

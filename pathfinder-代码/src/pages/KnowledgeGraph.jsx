@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import SkillMastery from "@/components/learning/SkillMastery";
+import { planPlacement } from "@/lib/placement";
 import { usePlanMistakes } from "@/hooks/use-plan-history";
 import { Network, X, Info, BookOpen } from "lucide-react";
 import { useActivePlan } from "@/hooks/use-active-plan";
@@ -45,6 +47,7 @@ export default function KnowledgeGraph() {
 
   const { data: plan, isLoading: planLoading, isError: planError, refetch: refreshPlan } = useActivePlan();
 
+  const placement = plan && planPlacement(plan);
   const { data: errors = [], isLoading, isError, refetch } = usePlanMistakes(plan?.id, true);
 
   const nodes = useMemo(() => {
@@ -124,7 +127,7 @@ export default function KnowledgeGraph() {
               </div>
               <div>
                 <h1 className="text-xl font-bold">{t("graph.title")}</h1>
-                <p className="text-xs text-slate-400">{t("graph.mapped", { count: stats.total })}</p>
+                <p className="text-xs text-slate-400">{t(placement ? "placement.mapped" : "graph.mapped", { count: stats.total })}</p>
               </div>
             </div>
             <div className="hidden sm:flex items-center gap-4 text-xs">
@@ -146,6 +149,7 @@ export default function KnowledgeGraph() {
       </div>
 
       <div className="max-w-6xl mx-auto px-4 py-6">
+        {placement && <SkillMastery key={plan.id} plan={plan} result={placement} />}
         {planError || isError ? (
           <div className="p-8 text-center text-white">
             <p role="alert">{t("learning.loadFailed")}</p>
@@ -156,7 +160,7 @@ export default function KnowledgeGraph() {
             <div className="w-8 h-8 border-2 border-cyan-500 border-t-transparent rounded-full animate-spin" />
             <p className="text-slate-400 text-sm">{t("graph.building")}</p>
           </div>
-        ) : nodes.length === 0 ? (
+        ) : nodes.length === 0 && placement ? null : nodes.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-96 gap-4 text-center">
             <div className="w-16 h-16 bg-slate-800 rounded-2xl flex items-center justify-center">
               <Network className="w-8 h-8 text-slate-600" />

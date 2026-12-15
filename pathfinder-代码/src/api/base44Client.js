@@ -3,7 +3,7 @@ import { supabase, supabaseConfigurationError } from "@/api/supabaseClient";
 const ENTITY_DEFINITIONS = {
   LearningPlan: {
     table: "learning_plans",
-    createColumns: ["id"],
+    createColumns: ["id", "placement_answers"],
     columns: [
       "program_name",
       "current_foundation",
@@ -322,7 +322,7 @@ async function invokeFunction(body, expectedUserId = undefined) {
     } catch {
       // The SDK error remains the most useful message when no JSON body is available.
     }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: error.context?.status });
   }
   return data;
 }
@@ -377,6 +377,58 @@ function overviewRows(table, columns, filters = {}, sort = "-created_date") {
 }
 
 export const operations = {
+  questionHint(question, steps, previous, language, userId) {
+    return invokeFunction({ action: "question_hint", ...question, steps: steps.trim(), previous, language }, userId);
+  },
+  questionVariant(question, language, userId) {
+    return invokeFunction({ action: "question_variant", ...question, language }, userId);
+  },
+  generatePractice(input, language, userId) {
+    return invokeFunction({ action: "generate_practice", ...input, language }, userId);
+  },
+  async skillRetests(planId) {
+    return pagedRows(() => supabase.from("skill_retests").select("*").eq("plan_id", planId)
+      .order("created_at", { ascending: false }).order("id", { ascending: false }));
+  },
+  async submitRetest(attempt, userId) {
+    const authorization = await accountAuthorization(userId);
+    return unwrap(await supabase.rpc("record_skill_retest", {
+      p_id: attempt.id, p_plan_id: attempt.planId, p_skill: attempt.skill,
+      p_form: attempt.form, p_answers: attempt.answers,
+    }).setHeader("Authorization", authorization));
+  },
+  async listAssignments(signal) {
+    return unwrap(await supabase.rpc("list_class_assignments").abortSignal(signal));
+  },
+  async getAssignment(id, signal) {
+    return unwrap(await supabase.rpc("get_class_assignment", { p_id: id }).abortSignal(signal));
+  },
+  async publishAssignment(preview, title, due, userId) {
+    const authorization = await accountAuthorization(userId);
+    return unwrap(await supabase.rpc("publish_class_assignment", {
+      p_id: preview.id, p_title: title.trim(), p_due_at: due,
+      p_questions: preview.questions, p_paragraphs: preview.paragraphs,
+    }).setHeader("Authorization", authorization));
+  },
+  async submitAssignment(id, answers, userId) {
+    const authorization = await accountAuthorization(userId);
+    return unwrap(await supabase.rpc("submit_class_assignment", {
+      p_id: id, p_answers: answers,
+    }).setHeader("Authorization", authorization));
+  },
+  async getMistakeReviewQueue(questionLimit, signal) {
+    return unwrap(await supabase.rpc("get_mistake_review_queue", {
+      question_limit: questionLimit,
+    }).abortSignal(signal));
+  },
+  async recordMistakeReview(item, recalled, userId) {
+    const authorization = await accountAuthorization(userId);
+    return unwrap(await supabase.rpc("record_mistake_review", {
+      target_error_id: item.id,
+      expected_due_on: item.due_on,
+      recalled_answer: recalled,
+    }).setHeader("Authorization", authorization));
+  },
   async planProgress(planId) {
     return overviewRows("check_in_records",
       "id,day_number,date,status,basic_accuracy,advanced_accuracy,overall_accuracy",

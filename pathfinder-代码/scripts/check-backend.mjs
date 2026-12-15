@@ -42,6 +42,93 @@ async function ai(token, body) {
   return payload;
 }
 
+async function checkClasswork(teacher, learner, other, room) {
+  const id = randomUUID();
+  const source = ["A triangle has three sides.", "A square has four sides.", "A pentagon has five sides."];
+  const questions = ["triangle", "square", "pentagon"].map((shape, answer) => ({
+    prompt: "How many sides does a " + shape + " have?", choices: ["3", "4", "5"], answer,
+    explanation: source[answer], paragraph: answer + 1, quote: source[answer],
+  }));
+  const assignment = { p_id: id, p_title: "Shapes", p_due_at: new Date(Date.now() + 3600000).toISOString(),
+    p_questions: questions, p_paragraphs: source };
+  const publish = (client, changes = {}) => client.rpc("publish_class_assignment", { ...assignment, ...changes });
+  const open = (client, target = id) => client.rpc("get_class_assignment", { p_id: target });
+  const submit = (client, answers, target = id) => client.rpc("submit_class_assignment", { p_id: target, p_answers: answers });
+  const list = async (client) => unwrap(await client.rpc("list_class_assignments"));
+  assert.equal((await publish(learner)).error?.code, "PT403");
+  assert.equal((await publish(teacher, { p_due_at: "2000-01-01T00:00:00Z" })).error?.code, "PT400");
+  for (const change of [{ answer: 3 }, { choices: ["3", "4", "4"] }, { quote: "no such quote" }, { paragraph: 8 }]) {
+    assert.equal((await publish(teacher, { p_questions: [{ ...questions[0], ...change }, ...questions.slice(1)] })).error?.code, "PT400");
+  }
+  assert.equal(unwrap(await publish(teacher)), id);
+  assert.equal(unwrap(await publish(teacher)), id);
+  assert.equal((await publish(teacher, { p_title: "Replaced" })).error?.code, "PT409");
+  assert.equal((await list(learner)).length, 1);
+  assert.equal((await list(teacher)).length, 1);
+  assert.deepEqual(await list(other), []);
+  assert.equal((await open(other)).error?.code, "PT404");
+  assert.equal((await submit(other, [0,1,2])).error?.code, "PT404");
+  assert.equal((await submit(teacher, [0,1,2])).error?.code, "PT404");
+  for (const table of ["class_assignments", "class_assignment_submissions"]) {
+    assert.ok((await learner.from(table).select("*")).error);
+  }
+  const before = unwrap(await open(learner));
+  assert.deepEqual(before.questions, questions.map(({ prompt, choices }) => ({ prompt, choices })));
+  assert.ok(!before.members && !before.paragraphs && !before.answers);
+  assert.deepEqual(unwrap(await open(teacher)).mistakes.map((m) => m.count), [0,0,0]);
+  for (const invalid of [[], [0,1], [null,1,1], [0,1,3], [0,1,2,1]]) {
+    assert.equal((await submit(learner, invalid)).error?.code, "PT400");
+  }
+  const result = unwrap(await submit(learner, [0,0,2]));
+  assert.equal(result.correct_count, 2);
+  assert.deepEqual(result.questions, questions);
+  assert.deepEqual(result.paragraphs, source);
+  assert.deepEqual(unwrap(await submit(learner, [0,1,2])), result);
+  const report = unwrap(await open(teacher));
+  assert.equal(report.members[0].correct_count, 2);
+  assert.deepEqual(report.mistakes[0], { number: 2, count: 1 });
+  const closed = unwrap(await admin.from("class_assignments").insert({
+    id: randomUUID(), classroom_id: room.id, title: "Closed", questions, paragraphs: source,
+    created_at: "2000-01-01T00:00:00Z", due_at: "2000-01-02T00:00:00Z",
+  }).select().single());
+  assert.equal(unwrap(await open(learner, closed.id)).closed, true);
+  assert.equal((await submit(learner, [0,1,2], closed.id)).error?.code, "PT409");
+  console.info("PASS • Private answer keys, source verification, deadlines, single submission and teacher statistics");
+  return async () => {
+    assert.deepEqual(await list(learner), []);
+    assert.equal((await open(learner)).error?.code, "PT404");
+    assert.equal((await submit(learner, [0,0,2])).error?.code, "PT404");
+    const report = unwrap(await open(teacher));
+    assert.deepEqual(report.members, []);
+    assert.deepEqual(report.mistakes.map((m) => m.count), [0,0,0]);
+  };
+}
+
+async function checkRetests(learner, teacher, other, plan) {
+  const save = (client, changes = {}) => client.rpc("record_skill_retest", {
+    p_id: attempt, p_plan_id: plan.id, p_skill: "carry", p_form: 0, p_answers: [1, 2], ...changes,
+  });
+  const attempt = randomUUID();
+  assert.equal((await save(learner)).error?.code, "PT404");
+  for (const invalid of [[], [1, 2], [1, 2, 0, 1, 2, 3], [1, 2, 0, 1, 2, null]]) {
+    assert.ok((await learner.from("learning_plans").update({ placement_answers: invalid }).eq("id", plan.id)).error);
+  }
+  unwrap(await learner.from("learning_plans").update({
+    status: "active", program_name: "Addition within 100", placement_answers: [1, 2, 0, 1, 0, 0],
+  }).eq("id", plan.id));
+  for (const client of [teacher, other]) assert.equal((await save(client)).error?.code, "PT404");
+  assert.ok((await save(learner, { p_answers: [0,3] })).error);
+  assert.ok((await save(learner, { p_form: 2 })).error);
+  const row = unwrap(await save(learner));
+  assert.deepEqual(unwrap(await save(learner)), row);
+  assert.equal((await save(learner, { p_answers: [0,0] })).error?.code, "PT409");
+  for (const client of [learner, teacher, other]) {
+    const saved = unwrap(await client.from("skill_retests").select("*").eq("plan_id", plan.id));
+    assert.deepEqual(saved, client === learner ? [row] : []);
+  }
+  console.info("PASS • Placement constraints, retest ownership, idempotent retry and private history");
+}
+
 async function run() {
   const { client: learner, user, token } = await register("student");
   unwrap(await learner.rpc("join_classroom", { p_code: null }));
@@ -90,7 +177,10 @@ async function run() {
   assert.equal((await visiblePlans(teacher)).length, 1);
   assert.equal((await visiblePlans(other)).length, 0);
   assert.equal(unwrap(await teacher.from("classroom_memberships").select("*").eq("classroom_id", room.id)).length, 1);
+  await checkRetests(learner, teacher, other, plan);
+  const checkRevocation = await checkClasswork(teacher, learner, other, room);
   unwrap(await learner.rpc("join_classroom", { p_code: null }));
+  await checkRevocation();
   assert.equal((await visiblePlans(teacher)).length, 0);
   console.info("PASS • Class code, teacher access, unrelated student isolation and leaving a class");
 

@@ -5,6 +5,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BookOpen, Target, Shield, Clock, Calendar, ChevronRight, Zap } from "lucide-react";
+import PlacementQuiz from "./PlacementQuiz";
+import { supportsPlacement } from "@/lib/placement";
 import { isSetupFieldValid } from "@/lib/learning-plan-setup";
 import { useLanguage } from "@/lib/LanguageContext";
 
@@ -90,6 +92,7 @@ export default function SetupForm({
   onDraftChange,
 }) {
   const { t } = useLanguage();
+  const [takingQuiz, setTakingQuiz] = useState(false);
   const [step, setStep] = useState(() => (
     Math.max(0, Math.min(FIELD_CONFIG.length, Number(initialStep) || 0))
   ));
@@ -117,13 +120,19 @@ export default function SetupForm({
   }, [initialForm, initialStep]);
 
   const handleChange = (key, value) => {
-    touchedFieldsRef.current.add(key);
     const next = { ...form, [key]: value };
+    const changedFields = [key];
+    if (key === "program_name" && form.placement_answers && !supportsPlacement(value)) {
+      next.placement_answers = null;
+      changedFields.push("placement_answers");
+    }
+    changedFields.forEach((field) => touchedFieldsRef.current.add(field));
     setForm(next);
-    onDraftChange?.({ form: next, step, changedFields: [key], stepChanged: false });
+    onDraftChange?.({ form: next, step, changedFields, stepChanged: false });
   };
 
   const handleStepChange = (nextStep) => {
+    setTakingQuiz(false);
     stepTouchedRef.current = true;
     const next = Math.max(0, Math.min(FIELD_CONFIG.length, nextStep));
     setStep(next);
@@ -132,6 +141,7 @@ export default function SetupForm({
 
   const isStepValid = () => {
     if (step < FIELD_CONFIG.length) {
+      if (step === 1 && takingQuiz && supportsPlacement(form.program_name)) return false;
       const field = FIELD_CONFIG[step];
       return isSetupFieldValid(form, field.key);
     }
@@ -222,6 +232,15 @@ export default function SetupForm({
           </CardHeader>
           <CardContent className="space-y-4">
             {renderField(FIELD_CONFIG[step])}
+            {step === 0 && !form.program_name && <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="outline" onClick={() => handleChange("program_name", t("placement.program"))}>
+                {t("placement.choose")}
+              </Button>
+              <p className="text-xs text-slate-600">{t("placement.note")}</p>
+            </div>}
+            {step === 1 && supportsPlacement(form.program_name) && (
+              <PlacementQuiz setTakingQuiz={setTakingQuiz} saved={form.placement_answers} onChange={(answers) => handleChange("placement_answers", answers)} />
+            )}
           </CardContent>
         </Card>
       ) : (

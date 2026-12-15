@@ -4,7 +4,7 @@ import { createPageUrl } from "@/utils";
 import * as Dialog from "@radix-ui/react-dialog";
 import SignOutButton from "@/components/SignOutButton";
 import Brand from "@/components/Brand";
-import { LayoutDashboard, Calendar, BookMarked, Map, Menu, X, Sparkles, Users, Network, MessageSquare, ShieldCheck, Settings, UserRound, Plus, ShoppingBag, Coins, MessagesSquare } from "lucide-react";
+import { LayoutDashboard, Calendar, BookMarked, BookOpenText, ClipboardList, Map, Menu, X, Sparkles, Users, Network, MessageSquare, ShieldCheck, Settings, UserRound, Plus, ShoppingBag, Coins, MessagesSquare } from "lucide-react";
 import OnboardingTutorial from "./components/onboarding/OnboardingTutorial";
 import { useAuth } from "@/lib/AuthContext";
 import { useLearningPlanGeneration } from "@/hooks/use-learning-plan-generation";
@@ -16,6 +16,8 @@ const STUDENT_NAV = [
   { labelKey: "nav.dashboard", icon: LayoutDashboard, page: "Dashboard" },
   { labelKey: "nav.checkIn", icon: Calendar, page: "DailyCheckIn" },
   { labelKey: "nav.socraticGuide", icon: Sparkles, page: "SocraticChat" },
+  { labelKey: "nav.assignments", icon: ClipboardList, page: "Assignments" },
+  { labelKey: "nav.practice", icon: BookOpenText, page: "Practice" },
   { labelKey: "nav.errors", icon: BookMarked, page: "ErrorBook" },
   { labelKey: "nav.plan", icon: Map, page: "PlanView" },
   { labelKey: "nav.graph", icon: Network, page: "KnowledgeGraph" },
@@ -25,6 +27,7 @@ const STUDENT_NAV = [
 
 const TEACHER_NAV = [
   { labelKey: "nav.studentProgress", icon: Users, page: "TeacherDashboard" },
+  { labelKey: "nav.assignments", icon: ClipboardList, page: "Assignments" },
   { labelKey: "nav.forum", icon: MessageSquare, page: "SocraticForum" },
 ];
 
