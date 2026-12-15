@@ -14,6 +14,8 @@
 - 知识图谱按错误频率分组。窄屏每组最多 6 个知识点，宽屏最多 12 个，可逐组查看近期错题。
 - 在项目维护说明和拉取请求模板中加入更新日志检查项，方便后续改动持续记录。
 - 添加 [MIT License](LICENSE)，版权署名为 James Chen。
+- 需要确认邮箱时，注册页会提示打开确认邮件并提供重发入口。AI 接口默认仅允许已配置的浏览器来源。
+- 保留旧版客户端的 AI 请求兼容性，并移除未使用的 React Quill 编辑器依赖。
 
 ### 修复
 
@@ -23,6 +25,8 @@
 - 批改报告、教师端平均正确率和下一节课的难度调整统一采用综合成绩。缺少综合成绩的旧记录使用基础题成绩，未评分时显示“—”。
 
 ### 发布说明
+
+- 恢复积分和批改接口的权限迁移，收紧新函数默认的公开执行权限。已有环境先核对迁移记录。如果 9 月的两份迁移缺失而数据库已应用后续迁移，先审核 `supabase db push --include-all --dry-run` 的待应用列表。生产邮箱确认需配置 SMTP、回跳白名单并在 Supabase Auth 启用。
 
 - 五项学习功能通过 [152 项本机自动化测试](docs/verification.md#2026-12-15-五项学习功能验收)，另通过后端与真实模型验收。尚未发布到生产环境。已有项目先依次应用[错题复习](supabase/migrations/20261215000000_add_spaced_mistake_reviews.sql)、[班级作业](supabase/migrations/20261215010000_class_assignments.sql)和[起点测验](supabase/migrations/20261215020000_add_placement_retests.sql)迁移，再更新 `ai` Edge Function 和前端。PDF 导入新增 PDF.js，建议使用 Node.js 22.13 或更高版本从锁文件安装。
 - 「今日复习」已在本机验证，127 项自动化测试通过。发布前在目标 Supabase 数据库应用 [错题复习迁移](supabase/migrations/20261215000000_add_spaced_mistake_reviews.sql)，再发布前端。复习日期和打卡都使用服务端 UTC 日期。

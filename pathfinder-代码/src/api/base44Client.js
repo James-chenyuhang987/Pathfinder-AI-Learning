@@ -685,20 +685,29 @@ export const base44 = {
         email: normalizedEmail,
         password,
         options: {
+          emailRedirectTo: window.location.origin + window.location.pathname,
           data: {
             full_name: normalizedEmail.split("@")[0],
           },
         },
       });
       if (error) throw error;
-      if (!data.user || !data.session) {
+      if (!data.user) {
         const sessionError = Object.assign(
-          new Error("Password registration did not create a session."),
-          { code: "signup_session_missing" },
+          new Error("Password registration did not return a user."),
+          { code: "signup_user_missing" },
         );
         throw sessionError;
       }
       return data;
+    },
+    async resendSignupConfirmation(email) {
+      assertConfigured();
+      return unwrap(await supabase.auth.resend({
+        type: "signup",
+        email: email.trim().toLowerCase(),
+        options: { emailRedirectTo: window.location.origin + window.location.pathname },
+      }));
     },
     async signInWithGitHub() {
       assertConfigured();

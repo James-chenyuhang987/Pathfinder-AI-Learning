@@ -1,13 +1,12 @@
-const configuredOrigins = (Deno.env.get("ALLOWED_ORIGINS") || "")
+const productionOrigin = "https://pathfinder-ai-learning.pages.dev";
+const configuredOrigins = (Deno.env.get("ALLOWED_ORIGINS")?.trim() || productionOrigin)
   .split(",")
-  .map((origin) => origin.trim())
+  .map((origin) => origin.trim().replace(/\/$/, ""))
   .filter(Boolean);
 
 export function corsHeaders(request: Request) {
   const origin = request.headers.get("origin") || "";
-  const allowedOrigin = configuredOrigins.length === 0 || configuredOrigins.includes(origin)
-    ? origin || "*"
-    : "";
+  const allowedOrigin = configuredOrigins.includes(origin) ? origin : "";
   return {
     "Access-Control-Allow-Origin": allowedOrigin,
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -18,7 +17,7 @@ export function corsHeaders(request: Request) {
 
 export function assertAllowedOrigin(request: Request) {
   const origin = request.headers.get("origin");
-  if (origin && configuredOrigins.length > 0 && !configuredOrigins.includes(origin)) {
+  if (origin && !configuredOrigins.includes(origin)) {
     throw new HttpError(403, "Origin is not allowed.");
   }
 }

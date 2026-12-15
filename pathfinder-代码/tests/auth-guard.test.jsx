@@ -14,6 +14,7 @@ afterAll(() => vi.unstubAllEnvs());
 const auth = vi.hoisted(() => ({
   user: null, isAuthenticated: false, isLoadingAuth: false,
   signInWithPassword: vi.fn(), signUpWithPassword: vi.fn(), signInWithGitHub: vi.fn(),
+  resendSignupConfirmation: vi.fn(),
 }));
 vi.mock("@/lib/AuthContext", () => ({ useAuth: () => auth }));
 vi.mock("@/api/base44Client", () => ({ base44: {} }));
@@ -46,6 +47,41 @@ it("still enforces the password minimum for new registrations", async () => {
   fireEvent.submit(password.closest("form"));
   expect(screen.getByRole("alert").textContent).toBe("auth.passwordTooShort");
   expect(auth.signUpWithPassword).not.toHaveBeenCalled();
+});
+
+it("offers to resend confirmation after signup and clears it when the email changes", async () => {
+  auth.signUpWithPassword.mockResolvedValueOnce({ confirmationRequired: true });
+  auth.resendSignupConfirmation.mockRejectedValueOnce({ status: 429 }).mockResolvedValueOnce({});
+  render(<AuthGuard><div>protected</div></AuthGuard>);
+  fireEvent.click(screen.getByRole("tab", { name: "auth.signUp" }));
+  const email = screen.getByLabelText("auth.email");
+  const password = screen.getByLabelText("auth.password");
+  fireEvent.change(email, { target: { value: "New@Example.test" } });
+  fireEvent.change(password, { target: { value: "strongpassword" } });
+  fireEvent.change(screen.getByLabelText("auth.confirmPassword"), { target: { value: "strongpassword" } });
+  fireEvent.submit(password.closest("form"));
+  expect(await screen.findByRole("status")).toHaveProperty("textContent", "auth.confirmationRequested");
+  expect(screen.getByRole("tab", { name: "auth.signIn" }).getAttribute("aria-selected")).toBe("true");
+  expect(password.value).toBe("");
+  const resend = screen.getByRole("button", { name: "auth.resendConfirmation" });
+  fireEvent.click(resend);
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", "auth.tooManyAttempts");
+  fireEvent.click(resend);
+  expect(await screen.findByRole("status")).toHaveProperty("textContent", "auth.confirmationRequested");
+  expect(auth.resendSignupConfirmation).toHaveBeenLastCalledWith("new@example.test");
+  fireEvent.change(email, { target: { value: "different@example.test" } });
+  expect(screen.queryByRole("button", { name: "auth.resendConfirmation" })).toBeNull();
+});
+
+it("offers to resend when sign-in reports an unconfirmed email", async () => {
+  auth.signInWithPassword.mockRejectedValueOnce({ code: "email_not_confirmed" });
+  render(<AuthGuard><div>protected</div></AuthGuard>);
+  fireEvent.change(screen.getByLabelText("auth.email"), { target: { value: "pending@example.test" } });
+  const password = screen.getByLabelText("auth.password");
+  fireEvent.change(password, { target: { value: "strongpassword" } });
+  fireEvent.submit(password.closest("form"));
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", "auth.confirmEmail");
+  expect(screen.getByRole("button", { name: "auth.resendConfirmation" })).toBeTruthy();
 });
 
 it("shows a generic credential error and allows another attempt", async () => {
