@@ -2,7 +2,7 @@
 
 Pathfinder 是一个面向学生与教师的自适应 AI 学习平台。系统根据学习目标和每日反馈生成学习计划，并通过练习、AI 评估、错题复习和苏格拉底式对话持续调整学习路径。
 
-[更新日志](CHANGELOG.md) · [产品计划与参考](docs/product-plan.md) · [验收记录](docs/verification.md) · [登录排查](docs/authentication-troubleshooting.md) · [设计素材](docs/design-assets.md)
+[更新日志](CHANGELOG.md) · [产品计划与参考](docs/product-plan.md) · [验收记录](docs/verification.md) · [登录排查](docs/authentication-troubleshooting.md) · [设计素材](docs/design-assets.md) · [MIT License](LICENSE)
 
 仓库配置的线上地址为 [Pathfinder AI Learning](https://pathfinder-ai-learning.pages.dev/)。线上版本以实际部署记录为准。
 
