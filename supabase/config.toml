@@ -10,6 +10,7 @@ additional_redirect_urls = [
 ]
 
 [auth.email]
+# Keep local development signups immediate. Enable Confirm email in hosted Auth.
 enable_confirmations = false
 require_current_password = true
 max_frequency = "1m"

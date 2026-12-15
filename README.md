@@ -139,7 +139,7 @@ where id = 'REPLACE_WITH_VERIFIED_USER_UUID';
 
 ## 登录配置
 
-邮箱注册和新密码至少 8 位，已有密码登录只检查非空。已登录的邮箱用户可在设置中输入当前密码并修改密码。仓库默认关闭注册确认，邮箱归属未经验证。生产项目请启用 Supabase 的 [Require current password when changing password](https://supabase.com/docs/guides/auth/password-security)，与仓库 `auth.email.require_current_password = true` 保持一致。
+邮箱注册和新密码至少 8 位，已有密码登录只检查非空。已登录的邮箱用户可在设置中输入当前密码并修改密码。独立本机环境默认允许直接注册，以便运行自动化测试。生产环境需启用邮箱确认和更改密码时验证当前密码，配置步骤见下文。
 
 忘记密码时可通过邮件重置。生产构建默认隐藏该入口。配置目标项目的 [SMTP](https://supabase.com/docs/guides/auth/auth-smtp)、回跳白名单并验证投递后，设置 `VITE_PASSWORD_RECOVERY=true` 重新构建。重置链接需要在发起请求的浏览器打开。未启用时提供联系管理员的指引。本地启动器检测到 Mailpit 后自动显示找回密码入口，设置 `PATHFINDER_LOCAL_RECOVERY=false` 可以关闭。
 
@@ -186,7 +186,7 @@ Cloudflare Pages → GitHub 授权 → Supabase callback → 身份设置或目�
 
 ### 3. 邮箱密码
 
-在 Supabase **Authentication → Sign In / Providers → Email** 中启用邮箱注册，关闭 **Confirm email**，并将最小密码长度设为 8。仓库中的 `supabase/config.toml` 必须保持相同配置。
+先配置生产环境的自定义 SMTP 和回跳白名单。再在 Supabase **Authentication → Sign In / Providers → Email** 中启用邮箱注册和 **Confirm email**，将最小密码长度设为 8，并启用 **Require current password when changing password**。使用测试邮箱验证注册、重发以及同浏览器确认注册。[邮件配置](https://supabase.com/docs/guides/auth/auth-smtp) · [密码安全配置](https://supabase.com/docs/guides/auth/password-security)
 
 更改认证设置后请在目标环境重复验证登录、改密和邮件回跳。详见[账户配置与排查说明](docs/authentication-troubleshooting.md)。
 

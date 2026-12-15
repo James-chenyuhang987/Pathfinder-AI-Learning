@@ -1026,6 +1026,17 @@ async function handleRequest(request: Request) {
       throw new HttpError(400, "A JSON request body is required.");
     }
     const payload = body as Record<string, unknown>;
+    // Cached clients may still use the original camelCase action names.
+    const legacyActions = new Map([
+      ["createCheckIn", "create_check_in"],
+      ["gradeCheckIn", "grade_check_in"],
+      ["moderateForumPost", "moderate_forum_post"],
+      ["chatMessage", "chat_message"],
+    ]);
+    if (typeof payload.action === "string") {
+      const action = payload.action.trim();
+      payload.action = legacyActions.get(action) ?? action;
+    }
     let result;
     switch (payload.action) {
       case "invoke":

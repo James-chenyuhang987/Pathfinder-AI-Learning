@@ -177,9 +177,12 @@ export const AuthProvider = ({ children }) => {
 
   const signUpWithPassword = async (email, password) => {
     setAuthError(null);
-    await withAuthTimeout(base44.auth.signUpWithPassword(email, password));
+    const result = await withAuthTimeout(base44.auth.signUpWithPassword(email, password));
+    if (result?.session === null) return { confirmationRequired: true };
     return refreshUser();
   };
+
+  const resendSignupConfirmation = (email) => withAuthTimeout(base44.auth.resendSignupConfirmation(email));
 
   const signInWithGitHub = async () => {
     setAuthError(null);
@@ -200,6 +203,7 @@ export const AuthProvider = ({ children }) => {
       signInWithGitHub,
       signInWithPassword,
       signUpWithPassword,
+      resendSignupConfirmation,
       checkAppState: checkUserAuth,
       refreshUser,
     }}>

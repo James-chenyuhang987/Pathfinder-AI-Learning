@@ -185,7 +185,7 @@ function NewPassword({ done, setDone }) {
 
 function AccountForm() {
   const { t } = useLanguage();
-  const { signInWithGitHub, signInWithPassword, signUpWithPassword } = useAuth();
+  const { signInWithGitHub, signInWithPassword, signUpWithPassword, resendSignupConfirmation } = useAuth();
   const [register, setRegister] = useState(false);
   const [recover, setRecover] = useState(false);
   const [email, setEmail] = useState("");
@@ -193,6 +193,8 @@ function AccountForm() {
   const [confirmation, setConfirmation] = useState("");
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(null);
+  const [confirmationEmail, setConfirmationEmail] = useState("");
+  const [confirmationNotice, setConfirmationNotice] = useState("");
   const [errorKey, setError] = useState(() => {
     const error = consumeAuthRedirectError();
     if (error?.code === "recovery_invalid") return "auth.recoveryInvalid";
@@ -224,19 +226,49 @@ function AccountForm() {
     if (register && password.length < MINIMUM_PASSWORD_LENGTH) return setError("auth.passwordTooShort");
     if (register && password !== confirmation) return setError("auth.passwordsDoNotMatch");
     setError("");
+    setConfirmationNotice("");
     setPending("email");
+    const submittedEmail = email.trim().toLowerCase();
     try {
       const authenticate = register ? signUpWithPassword : signInWithPassword;
-      await authenticate(email.trim().toLowerCase(), password);
+      const result = await authenticate(submittedEmail, password);
+      if (register && result?.confirmationRequired) {
+        setConfirmationEmail(submittedEmail);
+        setConfirmationNotice("auth.confirmationRequested");
+        setRegister(false);
+        setVisible(false);
+        setPassword("");
+        setConfirmation("");
+      }
     } catch (error) {
       if (isTooManyAttemptsError(error)) setError("auth.tooManyAttempts");
       else if (error.code === "auth_timeout" || error.name === "AuthRetryableFetchError") setError("auth.network");
-      else if (error.code === "email_not_confirmed" || error.code === "signup_session_missing") setError("auth.confirmEmail");
+      else if (error.code === "email_not_confirmed") {
+        setConfirmationEmail(submittedEmail);
+        setError("auth.confirmEmail");
+      }
       else if (register && ["user_already_exists", "email_exists"].includes(error.code)) setError("auth.duplicate");
       else if (register && isInvalidEmailError(error)) setError("auth.invalidEmail");
       else if (register && isWeakPasswordError(error)) setError("auth.passwordTooShort");
       else if (!register && isInvalidCredentialsError(error)) setError("auth.invalidCredentials");
       else setError(register ? "auth.registrationFailed" : "auth.signInFailed");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function resendConfirmation() {
+    if (!confirmationEmail || busy) return;
+    setPending("resend");
+    setError("");
+    setConfirmationNotice("");
+    try {
+      await resendSignupConfirmation(confirmationEmail);
+      setConfirmationNotice("auth.confirmationRequested");
+    } catch (error) {
+      if (isTooManyAttemptsError(error)) setError("auth.tooManyAttempts");
+      else if (error.code === "auth_timeout" || error.name === "AuthRetryableFetchError") setError("auth.network");
+      else setError("auth.resendConfirmationFailed");
     } finally {
       setPending(null);
     }
@@ -280,10 +312,15 @@ function AccountForm() {
       <div id="credentials" role="tabpanel" aria-labelledby={register ? "sign-up" : "sign-in"}>
         <form onSubmit={submit} aria-busy={busy} className="space-y-5 text-sm font-semibold" onChange={() => setError("")}>
           <FormError message={errorKey && t(errorKey, { count: MINIMUM_PASSWORD_LENGTH })} />
+          {confirmationNotice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-emerald-900">{t(confirmationNotice)}</p>}
           <div>
             <label htmlFor="auth-email">{t("auth.email")}</label>
             <input id="auth-email" className={field} type="email" name="email" autoComplete="email" autoCapitalize="none" spellCheck={false}
-              placeholder={t("auth.emailPlaceholder")} required disabled={busy} value={email} onChange={(event) => setEmail(event.target.value)} />
+              placeholder={t("auth.emailPlaceholder")} required disabled={busy} value={email} onChange={(event) => {
+                setEmail(event.target.value);
+                setConfirmationEmail("");
+                setConfirmationNotice("");
+              }} />
           </div>
           <div>
             <label htmlFor="auth-password">{t("auth.password")}</label>
@@ -313,6 +350,12 @@ function AccountForm() {
             {pending === "email" ? <><Loader2 className="animate-spin" size={18} />{t(register ? "auth.creatingAccount" : "auth.signingIn")}</>
               : <>{t(register ? "auth.createAccount" : "auth.signIn")}<ArrowRight aria-hidden size={18} /></>}
           </button>
+          {confirmationEmail && (
+            <button type="button" onClick={resendConfirmation} disabled={busy}
+              className="min-h-11 w-full text-center font-semibold text-emerald-900 hover:underline disabled:opacity-50">
+              {t(pending === "resend" ? "auth.resendingConfirmation" : "auth.resendConfirmation")}
+            </button>
+          )}
         </form>
         {githubEnabled && (
           <>

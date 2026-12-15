@@ -2,7 +2,7 @@
 
 ## 当前流程
 
-邮箱注册直接生成会话。首次进入后，学生可以跳过入班，教师需要输入班级名称。再次登录时，学生默认进入 `#/Dashboard`，教师进入 `#/TeacherDashboard`。已有权限的页面深链接可以保留。普通用户打开管理员链接时返回自己的首页。
+生产 Supabase Auth 启用邮箱确认后，注册会提示在同一个浏览器打开邮件链接，并提供重发入口。独立本机环境默认直接生成会话。首次进入后，学生可以跳过入班，教师需要输入班级名称。再次登录时，学生默认进入 `#/Dashboard`，教师进入 `#/TeacherDashboard`。已有权限的页面深链接可以保留。普通用户打开管理员链接时返回自己的首页。
 
 GitHub 登录依赖 Supabase Provider 和同一浏览器中的 PKCE 校验信息。确认配置之前，可以用 `VITE_GITHUB_LOGIN=false` 隐藏入口。更改构建变量后需要重新启动开发服务器或重新构建。独立本机模式默认不显示 GitHub。
 
@@ -13,7 +13,7 @@ GitHub 登录依赖 Supabase Provider 和同一浏览器中的 PKCE 校验信息
 | 需要完成应用配置 | 前端缺少有效项目 URL 或公开密钥 | 检查构建时的两个 `VITE_SUPABASE_` 变量，替换示例值。使用本机服务可直接运行 `npm run local` |
 | 密码不正确 | 邮箱去空格并转小写，密码保留原样。旧密码只检查非空 | 核对邮箱、输入法与大小写。新注册和更改密码要求至少 8 位且两次一致 |
 | 邮箱已注册 | 显示登录引导 | 切换到登录标签，使用已有账号 |
-| 提示确认邮箱 | Auth 返回未确认邮箱或注册未创建会话 | 对照目标项目的邮箱确认设置和 SMTP 配置。仓库默认关闭注册确认 |
+| 提示确认邮箱 | 注册需要确认或尝试登录时邮箱仍未确认 | 检查收件箱及垃圾邮件，在原浏览器打开确认链接。没有收到时，使用登录页的重发按钮并检查目标项目的 SMTP 配置 |
 | 尝试次数过多 | 提示稍后重试 | 等待服务端限流窗口结束。当前注册登录不使用 Magic Link |
 | 账户加载失败 | 隐藏受保护页面，提供重试和返回登录入口 | 检查网络、`profiles` 查询、用户资料触发器、数据库迁移及行级权限。保留用户 ID 用于排查，勿记录密码或令牌 |
 | 浏览器刷新后退出 | 会话失效时回到登录表单 | 核对是否切换了域名、端口、浏览器配置文件或禁用存储。确认项目地址与密钥属于同一环境 |
@@ -32,7 +32,7 @@ enable_confirmations = false
 require_current_password = true
 ```
 
-当前注册设置不会验证邮箱归属。线上项目请在 Supabase 的邮件身份验证设置里另行启用 [Require current password when changing password](https://supabase.com/docs/guides/auth/password-security)。前端传入当前密码，实际校验由 Auth 服务执行。[本地配置说明](https://supabase.com/docs/guides/local-development/cli/config)中的 `auth.email.require_current_password` 对正规找回密码流程有例外。
+以上是本机配置。生产环境应配置 SMTP 并启用邮箱确认和修改密码时的当前密码校验。前端传入当前密码，由 Auth 服务验证。通过邮件正常找回密码时有例外。[邮件配置](https://supabase.com/docs/guides/auth/auth-smtp) · [密码安全配置](https://supabase.com/docs/guides/auth/password-security)
 
 ## 找回密码
 
